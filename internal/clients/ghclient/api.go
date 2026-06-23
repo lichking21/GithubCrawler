@@ -7,8 +7,8 @@ import (
 	"github.com/google/go-github/v88/github"
 )
 
-func GetRepos(client *GhClient, ctx context.Context, topic string, maxResults int) ([]*github.Repository, error) {
-	if client.client == nil {
+func (gh *GhClient) GetRepos(ctx context.Context, topic string, maxResults int) ([]*github.Repository, error) {
+	if gh.client == nil {
 		return nil, fmt.Errorf("(FATAL) >> GitHub client is not initialized")
 	}
 
@@ -22,7 +22,7 @@ func GetRepos(client *GhClient, ctx context.Context, topic string, maxResults in
 	repos := make([]*github.Repository, 0, maxResults)
 
 	for {
-		res, resp, err := client.client.Search.Repositories(ctx, query, opts)
+		res, resp, err := gh.client.Search.Repositories(ctx, query, opts)
 		if err != nil {
 			return nil, fmt.Errorf("(ERROR) >> Repositories search failed: %q", err)
 		}

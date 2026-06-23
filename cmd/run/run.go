@@ -8,14 +8,17 @@ import (
 	"github.com/joho/godotenv"
 )
 
-func GetGHToken() (string, error) {
+func LoadEnv() error {
 	envPath := flag.String("env", ".env", "Path to .env")
 	flag.Parse()
 
 	if err := godotenv.Load(*envPath); err != nil {
-		return "", fmt.Errorf("Failed to load: %q, %w", *envPath, err)
+		return fmt.Errorf("Failed to load: %s, %w", *envPath, err)
 	}
+	return nil
+}
 
+func GetGHToken() (string, error) {
 	token := os.Getenv("GITHUB_TOKEN")
 	if token == "" {
 		return "", fmt.Errorf("There is no Github token")
@@ -25,13 +28,6 @@ func GetGHToken() (string, error) {
 }
 
 func GetDBUrl() (string, error) {
-	envPath := flag.String("env", ".env", "Path to .env")
-	flag.Parse()
-
-	if err := godotenv.Load(*envPath); err != nil {
-		return "", fmt.Errorf("Failed to load: %q, %w", *envPath, err)
-	}
-
 	user := os.Getenv("DB_USER")
 	if user == "" {
 		return "", fmt.Errorf("There is no DB_USER")
@@ -50,6 +46,25 @@ func GetDBUrl() (string, error) {
 	url := fmt.Sprintf("postgres://%s:%s@localhost:5432/%s", user, pass, name)
 	if url == "" {
 		return "", fmt.Errorf("Failed to create DB url string")
+	}
+
+	return url, nil
+}
+
+func GetRabbitUrl() (string, error) {
+	user := os.Getenv("RABBIT_USER")
+	if user == "" {
+		return "", fmt.Errorf("There is no RABBIT_USER")
+	}
+
+	pass := os.Getenv("RABBIT_PASS")
+	if pass == "" {
+		return "", fmt.Errorf("There is no RABBIT_PASS")
+	}
+
+	url := fmt.Sprintf("amqp://%s:%s@localhost:5672/", user, pass)
+	if url == "" {
+		return "", fmt.Errorf("Failed to create RabbitMq connection string")
 	}
 
 	return url, nil

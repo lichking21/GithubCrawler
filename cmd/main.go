@@ -5,41 +5,39 @@ import (
 	"fmt"
 	"log"
 
-	"githib.com/lichking21/GithubCrawler/cmd/run"
-	"githib.com/lichking21/GithubCrawler/internal/clients/ghclient"
+	"github.com/lichking21/GithubCrawler/cmd/run"
+	"github.com/lichking21/GithubCrawler/internal/service"
 )
 
 func main() {
 	fmt.Println("GithubCrawler started")
-
-	token, err := run.ParseEnv()
-	if err != nil {
-		log.Fatal("(FATAL) >> Failed to parse .env: ", err)
-		return
-	}
-
 	ctx := context.Background()
 
-	client, err := ghclient.NewGhClient(token)
+	if err := run.LoadEnv(); err != nil {
+		log.Fatalf("(FATAL) >> Failed to load .env: [%q]")
+	}
+
+	dbUrl, err := run.GetDBUrl()
 	if err != nil {
-		log.Fatal("(FATAL) >> Failed to intialize GhClient: ", err)
-		return
+		log.Fatalf("(FATAL) >> Failed to get DB url: [%q]", err)
+	}
+	rabbitUrl, err := run.GetRabbitUrl()
+	if err != nil {
+		log.Fatalf("(FATAL) >> Failed to get RabbitMq url: [%q]", err)
+	}
+	ghToken, err := run.GetGHToken()
+	if err != nil {
+		log.Fatalf("(FATAL) >> Failed to get token from .env: [%q]", err)
+	}
+	redisUrl := "localhost:6379"
+
+	s, err := service.NewService(dbUrl, rabbitUrl, ghToken, redisUrl)
+	if err != nil {
+		log.Fatalf("(FATAL) >> Failed to create new service: [%q]", err)
 	}
 
 	topic := "cluster"
-	maxResults := 50
+	maxResults := 100
 
-	repos, err := ghclient.GetRepos(client, ctx, topic, maxResults)
-	if err != nil {
-		log.Fatal("(ERROR) >> Failed to find repositories: ", err)
-		return
-	}
-	if len(repos) == 0 {
-		log.Fatal("(WARN) >> No repositories found with topic: ", topic)
-		return
-	}
-
-	for i, repo := range repos {
-		fmt.Printf("%d.%s\n", i, repo)
-	}
+	s.StartScrapping(ctx, topic, maxResults)
 }

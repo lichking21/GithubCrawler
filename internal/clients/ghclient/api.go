@@ -9,7 +9,7 @@ import (
 
 func (gh *GhClient) GetRepos(ctx context.Context, topic string, maxResults int) ([]*github.Repository, error) {
 	if gh.client == nil {
-		return nil, fmt.Errorf("(FATAL) >> GitHub client is not initialized")
+		return nil, fmt.Errorf("GitHub client is not initialized")
 	}
 
 	query := fmt.Sprintf("%s in:name", topic)
@@ -24,7 +24,7 @@ func (gh *GhClient) GetRepos(ctx context.Context, topic string, maxResults int) 
 	for {
 		res, resp, err := gh.client.Search.Repositories(ctx, query, opts)
 		if err != nil {
-			return nil, fmt.Errorf("(ERROR) >> Repositories search failed: %q", err)
+			return nil, err
 		}
 
 		for _, repo := range res.GetRepositories() {
@@ -43,4 +43,13 @@ func (gh *GhClient) GetRepos(ctx context.Context, topic string, maxResults int) 
 	}
 
 	return repos, nil
+}
+
+func (gh *GhClient) GetUrl(repo github.Repository) (string, error) {
+	url := *repo.URL
+	if url == "" {
+		return "", fmt.Errorf("url is empty")
+	}
+
+	return url, nil
 }

@@ -2,14 +2,29 @@ package storage
 
 import (
 	"context"
-	"fmt"
+
+	"github.com/redis/go-redis/v9"
 )
 
-func (rc *RedisClient) IsNewProject(ctx context.Context, repoUrl string) (bool, error) {
-	is_new, err := rc.client.SetNX(ctx, repoUrl, "queued", 0).Result()
-	if err != nil {
-		return false, fmt.Errorf("Failed to get SetNX result")
+func (rc *RedisClient) FilterNewProjects(ctx context.Context, urls []string) ([]string, error) {
+	pipe := rc.client.Pipeline()
+	cmds := make(map[string]*redis.BoolCmd)
+
+	for _, u := range urls {
+		cmds[u] = pipe.SetNX(ctx, u, "queued", 0)
 	}
 
-	return is_new, nil
+	_, err := pipe.Exec(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var filteredUrls []string
+	for u, cmd := range cmds {
+		if cmd.Val() {
+			filteredUrls = append(filteredUrls, u)
+		}
+	}
+
+	return filteredUrls, nil
 }

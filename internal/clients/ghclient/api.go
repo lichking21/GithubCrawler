@@ -46,10 +46,28 @@ func (gh *GhClient) GetRepos(ctx context.Context, topic string, maxResults int) 
 }
 
 func (gh *GhClient) GetUrl(repo github.Repository) (string, error) {
-	url := *repo.URL
+	url := repo.GetURL()
 	if url == "" {
-		return "", fmt.Errorf("url is empty")
+		return "", fmt.Errorf("project url is empty")
 	}
 
 	return url, nil
+}
+
+func (gh *GhClient) GetRepoOwner(repo github.Repository) (string, error) {
+	owner := repo.GetOwner().GetLogin()
+	if owner == "" {
+		return "", fmt.Errorf("project owner login is empty")
+	}
+
+	return owner, nil
+}
+
+func (gh *GhClient) GetRepoName(repo github.Repository) (string, error) {
+	name := repo.GetName()
+	if name == "" {
+		return "", fmt.Errorf("project name is empty")
+	}
+
+	return name, nil
 }

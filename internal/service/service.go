@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/lichking21/GithubCrawler/internal/broker"
 )
@@ -64,6 +66,42 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 	return nil
 }
 
-func (s *Service) ProceedRepo() error {
+func (s *Service) ProceedRepo(ctx context.Context) error {
+	msgs, err := s.rabbit.ConsumeTask(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to start consuming tasks: {%w}", err)
+	}
+	fmt.Printf("(DEBUG) >> Consuming started. Waiting for tasks\n")
+
+	for msg := range msgs {
+		var task broker.RepoTask
+
+		if err := json.Unmarshal(msg.Body, &task); err != nil {
+			fmt.Printf("(ERROR) >> Failed to parse encoded JSON: {%v}\n", err)
+			msg.Nack(false, false)
+			continue
+		}
+		fmt.Printf("(DEBUG) >> Processing project: %s/%s\n", task.Owner, task.Name)
+
+		repoReadme, err := s.github.GetRepoReadme(ctx, task.Owner, task.Name)
+		if err != nil {
+			fmt.Printf("(WARN) >> Failed to get project %s/%s README: {%v}\n", task.Owner, task.Name, err)
+			msg.Nack(false, true)
+			continue
+		}
+
+		summary, err := s.llm.SummarizeReadme(ctx, repoReadme, task.Name)
+		if err != nil {
+			fmt.Printf("(WARN) >> Failed to summarize project %s/%s README: {%v}\n", task.Owner, task.Name, err)
+			time.Sleep(10 * time.Second)
+			msg.Nack(false, true)
+			continue
+		}
+
+		fmt.Printf("(DEBUG) >> %s/%s summarize: %s\n", task.Owner, task.Name, summary)
+
+		msg.Ack(false)
+	}
+
 	return nil
 }

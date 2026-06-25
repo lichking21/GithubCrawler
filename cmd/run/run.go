@@ -69,3 +69,12 @@ func GetRabbitUrl() (string, error) {
 
 	return url, nil
 }
+
+func GetGeminiKey() (string, error) {
+	key := os.Getenv("GEMEINI_KEY")
+	if key == "" {
+		return "", fmt.Errorf("there is no GEMEINI_KEY")
+	}
+
+	return key, nil
+}

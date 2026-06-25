@@ -3,16 +3,21 @@ package broker
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/rabbitmq/amqp091-go"
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-func (rc *RabbitMqClient) Publisher(ctx context.Context, repoUrl string) error {
-	payload, err := json.Marshal(map[string]string{"url": repoUrl})
+type RepoTask struct {
+	URL   string `json:"url"`
+	Owner string `json:"owner"`
+	Name  string `json:"name"`
+}
+
+func (rc *RabbitMqClient) PublishTask(ctx context.Context, task RepoTask) error {
+	payload, err := json.Marshal(task)
 	if err != nil {
-		return fmt.Errorf("Failed to encode to JSON: [%q]", err)
+		return err
 	}
 
 	return rc.channel.PublishWithContext(
@@ -28,7 +33,7 @@ func (rc *RabbitMqClient) Publisher(ctx context.Context, repoUrl string) error {
 		})
 }
 
-func (rc *RabbitMqClient) CloseCoonection() {
+func (rc *RabbitMqClient) CloseConection() {
 	rc.channel.Close()
 	rc.conn.Close()
 }

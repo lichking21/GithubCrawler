@@ -33,6 +33,19 @@ func (rc *RabbitMqClient) PublishTask(ctx context.Context, task RepoTask) error 
 		})
 }
 
+func (rc *RabbitMqClient) ConsumeTask(ctx context.Context) (<-chan amqp091.Delivery, error) {
+	return rc.channel.ConsumeWithContext(
+		ctx,
+		"repos_queue",
+		"",
+		false,
+		false,
+		false,
+		false,
+		nil,
+	)
+}
+
 func (rc *RabbitMqClient) CloseConection() {
 	rc.channel.Close()
 	rc.conn.Close()

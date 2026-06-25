@@ -71,3 +71,17 @@ func (gh *GhClient) GetRepoName(repo github.Repository) (string, error) {
 
 	return name, nil
 }
+
+func (gh *GhClient) GetRepoReadme(ctx context.Context, repoOwner string, repoName string) (string, error) {
+	readme, _, err := gh.client.Repositories.GetReadme(ctx, repoOwner, repoName, nil)
+	if err != nil {
+		return "", err
+	}
+
+	content, err := readme.GetContent()
+	if err != nil {
+		return "", err
+	}
+
+	return content, nil
+}

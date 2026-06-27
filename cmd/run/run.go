@@ -1,11 +1,13 @@
 package run
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
 
 	"github.com/joho/godotenv"
+	"github.com/lichking21/GithubCrawler/internal/service"
 )
 
 func LoadEnv() error {
@@ -71,10 +73,57 @@ func GetRabbitUrl() (string, error) {
 }
 
 func GetGeminiKey() (string, error) {
-	key := os.Getenv("GEMEINI_KEY")
+	key := os.Getenv("GEMINI_KEY")
 	if key == "" {
-		return "", fmt.Errorf("there is no GEMEINI_KEY")
+		return "", fmt.Errorf("there is no GEMINI_KEY")
 	}
 
 	return key, nil
+}
+
+func ExecuteProgram() error {
+	fmt.Println("GithubCrawler started")
+	ctx := context.Background()
+
+	if err := LoadEnv(); err != nil {
+		return fmt.Errorf("(FATAL) >> Failed to load .env: [%s]", err)
+	}
+
+	dbUrl, err := GetDBUrl()
+	if err != nil {
+		return fmt.Errorf("(FATAL) >> Failed to get DB url: [%s]", err)
+	}
+	rabbitUrl, err := GetRabbitUrl()
+	if err != nil {
+		return fmt.Errorf("(FATAL) >> Failed to get RabbitMq url: [%s]", err)
+	}
+	ghToken, err := GetGHToken()
+	if err != nil {
+		return fmt.Errorf("(FATAL) >> Failed to get token from .env: [%s]", err)
+	}
+	geminiKey, err := GetGeminiKey()
+	if err != nil {
+		return fmt.Errorf("(FATAL) >> Failed to get Gemini key from .env: [%s]", err)
+	}
+	redisUrl := "localhost:6379"
+
+	s, err := service.NewService(dbUrl, rabbitUrl, ghToken, redisUrl, geminiKey)
+	if err != nil {
+		return fmt.Errorf("(FATAL) >> Failed to create new service: {%s}", err)
+	}
+
+	topic := "doom"
+	maxResults := 5
+
+	err = s.StartScrapping(ctx, topic, maxResults)
+	if err != nil {
+		return fmt.Errorf("(FATAL) >> Failed to search for projects: {%v}", err)
+	}
+
+	err = s.ProceedRepo(ctx)
+	if err != nil {
+		return fmt.Errorf("(FATAL) >> Failed to proceed repository: {%v}", err)
+	}
+
+	return nil
 }

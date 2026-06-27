@@ -81,6 +81,17 @@ func GetGeminiKey() (string, error) {
 	return key, nil
 }
 
+func RunWorker(s *service.Service, ctx context.Context, numWorkers int) {
+	for i := 1; i <= numWorkers; i++ {
+		go func(id int) {
+			err := s.ProceedRepo(ctx, id)
+			if err != nil {
+				fmt.Printf("(ERROR) >> (worker %d) Stopped with error: {%v}", id, err)
+			}
+		}(i)
+	}
+}
+
 func ExecuteProgram() error {
 	fmt.Println("GithubCrawler started")
 	ctx := context.Background()
@@ -112,7 +123,7 @@ func ExecuteProgram() error {
 		return fmt.Errorf("(FATAL) >> Failed to create new service: {%s}", err)
 	}
 
-	topic := "doom"
+	topic := "cluster"
 	maxResults := 5
 
 	err = s.StartScrapping(ctx, topic, maxResults)
@@ -120,10 +131,8 @@ func ExecuteProgram() error {
 		return fmt.Errorf("(FATAL) >> Failed to search for projects: {%v}", err)
 	}
 
-	err = s.ProceedRepo(ctx)
-	if err != nil {
-		return fmt.Errorf("(FATAL) >> Failed to proceed repository: {%v}", err)
-	}
+	RunWorker(s, ctx, 5)
+	<-ctx.Done()
 
 	return nil
 }

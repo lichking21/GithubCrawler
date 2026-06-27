@@ -46,6 +46,10 @@ func (rc *RabbitMqClient) ConsumeTask(ctx context.Context) (<-chan amqp091.Deliv
 	)
 }
 
+func (rc *RabbitMqClient) NewChannel() (*amqp.Channel, error) {
+	return rc.conn.Channel()
+}
+
 func (rc *RabbitMqClient) CloseConection() {
 	rc.channel.Close()
 	rc.conn.Close()

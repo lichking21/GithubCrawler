@@ -66,39 +66,56 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 	return nil
 }
 
-func (s *Service) ProceedRepo(ctx context.Context) error {
-	msgs, err := s.rabbit.ConsumeTask(ctx)
+func (s *Service) ProceedRepo(ctx context.Context, workerID int) error {
+	// Personal channel for each worker
+	ch, err := s.rabbit.NewChannel()
 	if err != nil {
-		return fmt.Errorf("failed to start consuming tasks: {%w}", err)
+		return fmt.Errorf("worker %d: failed to open channel: {%w}", workerID, err)
 	}
-	fmt.Printf("(DEBUG) >> Consuming started. Waiting for tasks\n")
+	defer ch.Close()
+
+	// QoS - sets limit, so worker will take only 1 job at once
+	err = ch.Qos(1, 0, false)
+	if err != nil {
+		return fmt.Errorf("worker %d: failed to set Qos: {%w}", workerID, err)
+	}
+
+	msgs, err := ch.ConsumeWithContext(
+		ctx,
+		"repos_queue",
+		fmt.Sprintf("worker-%d", workerID),
+		false, false, false, false, nil)
+	if err != nil {
+		return fmt.Errorf("worker %d: failed to start consuming: {%w}", workerID, err)
+	}
+	fmt.Printf("(DEBUG) >> Worker %d started. Waiting for tasks....\n", workerID)
 
 	for msg := range msgs {
 		var task broker.RepoTask
 
 		if err := json.Unmarshal(msg.Body, &task); err != nil {
-			fmt.Printf("(ERROR) >> Failed to parse encoded JSON: {%v}\n", err)
+			fmt.Printf("(ERROR) >> (worker %d) Failed to parse encoded JSON: {%v}\n", workerID, err)
 			msg.Nack(false, false)
 			continue
 		}
-		fmt.Printf("(DEBUG) >> Processing project: %s/%s\n", task.Owner, task.Name)
+		fmt.Printf("(DEBUG) >> (worker %d) Processing project: %s/%s\n", workerID, task.Owner, task.Name)
 
 		repoReadme, err := s.github.GetRepoReadme(ctx, task.Owner, task.Name)
 		if err != nil {
-			fmt.Printf("(WARN) >> Failed to get project %s/%s README: {%v}\n", task.Owner, task.Name, err)
+			fmt.Printf("(WARN) >> (worker %d) Failed to get project %s/%s README: {%v}\n", workerID, task.Owner, task.Name, err)
 			msg.Nack(false, true)
 			continue
 		}
 
 		summary, err := s.llm.SummarizeReadme(ctx, repoReadme, task.Name)
 		if err != nil {
-			fmt.Printf("(WARN) >> Failed to summarize project %s/%s README: {%v}\n", task.Owner, task.Name, err)
+			fmt.Printf("(WARN) >> (worker %d) Failed to summarize project %s/%s README: {%v}\n", workerID, task.Owner, task.Name, err)
 			time.Sleep(10 * time.Second)
 			msg.Nack(false, true)
 			continue
 		}
 
-		fmt.Printf("(DEBUG) >> %s/%s summarize: %s\n", task.Owner, task.Name, summary)
+		fmt.Printf("\n(DEBUG) >> (worker %d) Summary : %s\n", workerID, summary)
 
 		msg.Ack(false)
 	}

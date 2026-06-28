@@ -43,3 +43,32 @@ func (dbc *DbClient) AddProject(ctx context.Context, project *Project) error {
 
 	return nil
 }
+
+func (dbc *DbClient) GetProject(ctx context.Context) error {
+	sqlString := `SELECT * FROM projects`
+
+	rows, err := dbc.client.Query(ctx, sqlString)
+	if err != nil {
+		return fmt.Errorf("failed to select projects from table: {%w}", err)
+	}
+	rows.Close()
+
+	projects := []Project{}
+
+	for rows.Next() {
+		p := Project{}
+		err := rows.Scan(&p.Id, &p.Url, &p.Title, &p.Summary)
+		if err != nil {
+			fmt.Printf("(ERROR) >> failed to get project %d. %s", p.Id, p.Title)
+			continue
+		}
+
+		projects = append(projects, p)
+	}
+
+	for _, p := range projects {
+		fmt.Println(p.Id, p.Url, p.Title, p.Summary)
+	}
+
+	return nil
+}

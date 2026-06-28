@@ -115,10 +115,23 @@ func (s *Service) ProceedRepo(ctx context.Context, workerID int) error {
 			continue
 		}
 
-		fmt.Printf("\n(DEBUG) >> (worker %d) Summary : %s\n", workerID, summary)
+		project := s.db.NewProject(task.URL, task.Name, summary)
+		err = s.db.AddProject(ctx, project)
+		if err != nil {
+			return fmt.Errorf("(ERROR) >> (worker %d) Failed to add project %s to table: {%w}",
+				workerID, task.Name, err)
+		}
 
 		msg.Ack(false)
 	}
 
 	return nil
+}
+
+func (s *Service) NewTable(ctx context.Context) error {
+	return s.db.CreateTable(ctx)
+}
+
+func (s *Service) SelectProjects(ctx context.Context) error {
+	return s.db.GetProject(ctx)
 }

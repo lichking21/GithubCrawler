@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"sync"
 
 	"github.com/joho/godotenv"
 	"github.com/lichking21/GithubCrawler/internal/service"
@@ -81,15 +82,35 @@ func GetGeminiKey() (string, error) {
 	return key, nil
 }
 
-func RunWorker(s *service.Service, ctx context.Context, numWorkers int) {
+func RunWorker(s *service.Service, ctx context.Context, numWorkers int) error {
+	var wg sync.WaitGroup
+	ready := make(chan struct{}, numWorkers)
+	start := make(chan struct{})
+
 	for i := 1; i <= numWorkers; i++ {
+		wg.Add(1)
 		go func(id int) {
-			err := s.ProceedRepo(ctx, id)
+			defer wg.Done()
+
+			err := s.ProceedRepo(ctx, id, ready, start)
 			if err != nil {
 				fmt.Printf("(ERROR) >> (worker %d) Stopped with error: {%v}", id, err)
 			}
 		}(i)
 	}
+
+	for i := 0; i < numWorkers; i++ {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ready:
+		}
+	}
+
+	close(start)
+	wg.Wait()
+
+	return nil
 }
 
 func ExecuteProgram() error {
@@ -100,6 +121,7 @@ func ExecuteProgram() error {
 		return fmt.Errorf("(FATAL) >> Failed to load .env: [%s]", err)
 	}
 
+	// Prepare all services
 	dbUrl, err := GetDBUrl()
 	if err != nil {
 		return fmt.Errorf("failed to get DB url: [%s]", err)
@@ -123,8 +145,9 @@ func ExecuteProgram() error {
 		return fmt.Errorf("failed to create new service: {%s}", err)
 	}
 
+	// Set up program settings
 	topic := "cluster"
-	maxResults := 5
+	maxResults := 3
 
 	err = s.NewTable(ctx)
 	if err != nil {
@@ -136,14 +159,16 @@ func ExecuteProgram() error {
 		return fmt.Errorf("failed to search for projects: {%v}", err)
 	}
 
-	RunWorker(s, ctx, 5)
+	// Main part
+	err = RunWorker(s, ctx, 3)
+	if err != nil {
+		return fmt.Errorf("failed to run workers: {%v}", err)
+	}
 
 	err = s.SelectProjects(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to select projects: {%v}", err)
 	}
-
-	<-ctx.Done()
 
 	return nil
 }

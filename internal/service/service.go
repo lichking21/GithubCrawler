@@ -3,10 +3,15 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/cenkalti/backoff/v4"
+	"github.com/google/go-github/v88/github"
 	"github.com/lichking21/GithubCrawler/internal/broker"
+	"github.com/rabbitmq/amqp091-go"
 )
 
 func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults int) error {
@@ -66,7 +71,7 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 	return nil
 }
 
-func (s *Service) ProceedRepo(ctx context.Context, workerID int) error {
+func (s *Service) ProceedRepo(ctx context.Context, workerID int, ready chan<- struct{}, start <-chan struct{}) error {
 	// Personal channel for each worker
 	ch, err := s.rabbit.NewChannel()
 	if err != nil {
@@ -89,43 +94,147 @@ func (s *Service) ProceedRepo(ctx context.Context, workerID int) error {
 		return fmt.Errorf("worker %d: failed to start consuming: {%w}", workerID, err)
 	}
 	fmt.Printf("(DEBUG) >> Worker %d started. Waiting for tasks....\n", workerID)
+	ready <- struct{}{}
 
-	for msg := range msgs {
-		var task broker.RepoTask
-
-		if err := json.Unmarshal(msg.Body, &task); err != nil {
-			fmt.Printf("(ERROR) >> (worker %d) Failed to parse encoded JSON: {%v}\n", workerID, err)
-			msg.Nack(false, false)
-			continue
-		}
-		fmt.Printf("(DEBUG) >> (worker %d) Processing project: %s/%s\n", workerID, task.Owner, task.Name)
-
-		repoReadme, err := s.github.GetRepoReadme(ctx, task.Owner, task.Name)
-		if err != nil {
-			fmt.Printf("(WARN) >> (worker %d) Failed to get project %s/%s README: {%v}\n", workerID, task.Owner, task.Name, err)
-			msg.Nack(false, true)
-			continue
-		}
-
-		summary, err := s.llm.SummarizeReadme(ctx, repoReadme, task.Name)
-		if err != nil {
-			fmt.Printf("(WARN) >> (worker %d) Failed to summarize project %s/%s README: {%v}\n", workerID, task.Owner, task.Name, err)
-			time.Sleep(10 * time.Second)
-			msg.Nack(false, true)
-			continue
-		}
-
-		project := s.db.NewProject(task.URL, task.Name, summary)
-		err = s.db.AddProject(ctx, project)
-		if err != nil {
-			return fmt.Errorf("(ERROR) >> (worker %d) Failed to add project %s to table: {%w}",
-				workerID, task.Name, err)
-		}
-
-		msg.Ack(false)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-start:
 	}
 
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(15 * time.Second):
+			fmt.Printf("(DEBUG) >> Worker %d stopped: no tasks received for 15s\n", workerID)
+			return nil
+		case msg, ok := <-msgs:
+			if !ok {
+				return nil
+			}
+			if err := s.ProcessRepoMessage(ctx, workerID, msg); err != nil {
+				fmt.Printf("(ERROR) >> (worker %d) Failed to process message: {%v}\n", workerID, err)
+			}
+		}
+	}
+}
+
+func (s *Service) ProcessRepoMessage(ctx context.Context, workerID int, msg amqp091.Delivery) error {
+	var task broker.RepoTask
+
+	if err := json.Unmarshal(msg.Body, &task); err != nil {
+		fmt.Printf("(ERROR) >> (worker %d) Failed to parse encoded JSON: {%v}\n", workerID, err)
+		msg.Nack(false, false)
+		return err
+	}
+	fmt.Printf("(DEBUG) >> (worker %d) Processing project: %s/%s\n", workerID, task.Owner, task.Name)
+
+	// Set up paramateres for exponential backoff
+	b := backoff.NewExponentialBackOff()
+	b.InitialInterval = 2 * time.Second
+	b.Multiplier = 1.5
+	b.RandomizationFactor = 0.5
+	b.MaxInterval = 30 * time.Second
+	b.MaxElapsedTime = 2 * time.Minute
+
+	backoffWithCtx := backoff.WithContext(b, ctx)
+
+	fmt.Printf("(DEBUG) >> (worker %d) Fetching README for %s/%s\n", workerID, task.Owner, task.Name)
+	// Get README with backoff
+	var repoReadme string
+	requeueReadme := false
+	err := backoff.Retry(func() error {
+		var err error
+		readmeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+
+		repoReadme, err = s.github.GetRepoReadme(readmeCtx, task.Owner, task.Name)
+		if err != nil {
+			if s.CheckRateLimitError(err) {
+				requeueReadme = true
+				fmt.Printf("(WARN) >> (worker %d) GitHub rate limit hit for %s/%s README. Retrying...\n",
+					workerID, task.Owner, task.Name)
+				return err
+			}
+			requeueReadme = false
+			return backoff.Permanent(err)
+		}
+		return nil
+	}, backoffWithCtx)
+
+	if err != nil {
+		fmt.Printf("(WARN) >> (worker %d) Failed to get project %s/%s README: {%v}\n",
+			workerID, task.Owner, task.Name, err)
+		msg.Nack(false, requeueReadme)
+		return err
+	}
+	b.Reset()
+
+	fmt.Printf("(DEBUG) >> (worker %d) Summarizing README for %s/%s\n", workerID, task.Owner, task.Name)
+	// Get summary with backoff
+	var summary string
+	requeueSummary := false
+	err = backoff.Retry(func() error {
+		var err error
+		llmCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+		defer cancel()
+
+		summary, err = s.llm.SummarizeReadme(llmCtx, repoReadme, task.Name)
+		if err != nil {
+			if s.CheckRateLimitError(err) {
+				requeueSummary = true
+				fmt.Printf("(WARN) >> (worker %d) LLM hit rate limit for %s/%s. Retrying...\n",
+					workerID, task.Owner, task.Name)
+				return err
+			}
+			requeueSummary = false
+			return backoff.Permanent(err)
+		}
+		return nil
+	}, backoffWithCtx)
+
+	if err != nil {
+		fmt.Printf("(WARN) >> (worker %d) Failed to summarize project %s/%s README: {%v}\n",
+			workerID, task.Owner, task.Name, err)
+		msg.Nack(false, requeueSummary)
+		return err
+	}
+
+	fmt.Printf("(DEBUG) >> (worker %d) Saving project %s/%s\n", workerID, task.Owner, task.Name)
+	project := s.db.NewProject(task.URL, task.Name, summary)
+	err = s.db.AddProject(ctx, project)
+	if err != nil {
+		fmt.Printf("(ERROR) >> (worker %d) Failed to add project %s to table: {%v}\n",
+			workerID, task.Name, err)
+		msg.Nack(false, true)
+		return err
+	}
+
+	msg.Ack(false)
+	fmt.Printf("(DEBUG) >> (worker %d) Project %s/%s processed successfully\n", workerID, task.Owner, task.Name)
 	return nil
+}
+
+func (s *Service) CheckRateLimitError(err error) bool {
+	// Check github rate limit error
+	var rateErr *github.RateLimitError
+	var abuseErr *github.AbuseRateLimitError
+
+	if errors.As(err, &rateErr) || errors.As(err, &abuseErr) {
+		return true
+	}
+
+	// Check gemini rate limit error
+	errStr := strings.ToLower(err.Error())
+	if strings.Contains(errStr, "429") || strings.Contains(errStr, "rate limit") ||
+		strings.Contains(errStr, "resource_exhausted") || strings.Contains(errStr, "quota exceeded") ||
+		strings.Contains(errStr, "too many requests") {
+
+		return true
+	}
+
+	return false
 }
 
 func (s *Service) NewTable(ctx context.Context) error {

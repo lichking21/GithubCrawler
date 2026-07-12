@@ -1,0 +1,79 @@
+{{ define "status" }}
+<div id="status-panel-inner"
+     {{ if eq .Status "scraping" }}
+     hx-get="/api/status"
+     hx-trigger="every 2s"
+     hx-target="#status-panel"
+     hx-swap="outerHTML"
+     {{ end }}
+     class="space-y-4">
+
+    <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Execution Status</span>
+        {{ if eq .Status "idle" }}
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
+            <span class="h-1.5 w-1.5 rounded-full bg-slate-400"></span>
+            Idle
+        </span>
+        {{ else if eq .Status "scraping" }}
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-500/10 text-blue-400 border border-blue-500/20">
+            <span class="h-1.5 w-1.5 rounded-full bg-blue-400 animate-ping"></span>
+            Scraping...
+        </span>
+        {{ else if eq .Status "completed" }}
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+            Completed
+        </span>
+        {{ else if eq .Status "failed" }}
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-500/10 text-red-400 border border-red-500/20">
+            <span class="h-1.5 w-1.5 rounded-full bg-red-400"></span>
+            Failed
+        </span>
+        {{ end }}
+    </div>
+
+    {{ if eq .Status "idle" }}
+    <div class="text-sm text-slate-400 text-center py-6 border border-dashed border-slate-800 rounded-xl">
+        <p>No active scraping session.</p>
+        <p class="text-xs text-slate-500 mt-1">Configure parameters and click "Start Scraping".</p>
+    </div>
+    {{ else }}
+    <div class="space-y-3 bg-[#090d16] p-4 rounded-xl border border-slate-800/80">
+        {{ if .Topic }}
+        <div class="flex justify-between text-xs">
+            <span class="text-slate-400">Active Topic:</span>
+            <span class="font-medium text-slate-200 font-mono">{{ .Topic }}</span>
+        </div>
+        {{ end }}
+        <div class="flex justify-between text-xs">
+            <span class="text-slate-400">Scrape Target:</span>
+            <span class="font-medium text-slate-200">{{ .Limit }} repos</span>
+        </div>
+        <div class="flex justify-between text-xs">
+            <span class="text-slate-400">Workers Pool:</span>
+            <span class="font-medium text-slate-200">{{ .Workers }} active threads</span>
+        </div>
+    </div>
+
+    <!-- Progress Section -->
+    <div class="space-y-2">
+        <div class="flex justify-between text-xs">
+            <span class="text-slate-400 font-medium">Processing Progress</span>
+            <span class="text-blue-400 font-semibold font-mono">{{ .Processed }} / {{ .Total }} ({{ .Progress }}%)</span>
+        </div>
+        <div class="w-full bg-slate-800 rounded-full h-3 overflow-hidden">
+            <div class="bg-gradient-to-r from-blue-500 to-indigo-600 h-3 rounded-full transition-all duration-500 ease-out shadow-[0_0_12px_rgba(59,130,246,0.3)]"
+                 style="width: {{ .Progress }}%"></div>
+        </div>
+    </div>
+    {{ end }}
+
+    {{ if .Error }}
+    <div class="bg-red-500/10 border border-red-500/20 rounded-xl p-4 text-xs text-red-400 space-y-1">
+        <div class="font-bold">Error details:</div>
+        <div class="font-mono break-words bg-black/25 p-2 rounded border border-red-500/10">{{ .Error }}</div>
+    </div>
+    {{ end }}
+</div>
+{{ end }}

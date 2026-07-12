@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cenkalti/backoff/v4"
 	"github.com/google/go-github/v88/github"
 	"github.com/lichking21/GithubCrawler/internal/broker"
+	pstorage "github.com/lichking21/GithubCrawler/internal/storage/psql"
 	"github.com/rabbitmq/amqp091-go"
 )
 
@@ -67,6 +69,37 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 	fmt.Printf("(DEBUG) >> %d tasks were pushed to RabbitMQ\n", publishedCount)
 	fmt.Printf("(DEBUG) >> %d new projects added\n", len(filteredUrls))
 	fmt.Printf("(DEBUG) >> %d projects were successfully loaded\n", len(repos))
+
+	return nil
+}
+
+func (s *Service) RunWorkers(ctx context.Context, numWorkers int) error {
+	var wg sync.WaitGroup
+	ready := make(chan struct{}, numWorkers)
+	start := make(chan struct{})
+
+	for i := 1; i <= numWorkers; i++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+
+			err := s.ProceedRepo(ctx, id, ready, start)
+			if err != nil {
+				fmt.Printf("(ERROR) >> (worker %d) Stopped with error: {%v}", id, err)
+			}
+		}(i)
+	}
+
+	for i := 0; i < numWorkers; i++ {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ready:
+		}
+	}
+
+	close(start)
+	wg.Wait()
 
 	return nil
 }
@@ -248,4 +281,10 @@ func (s *Service) DeleteProjects(ctx context.Context) error {
 }
 func (s *Service) ExportProjects(ctx context.Context, exportFile string) error {
 	return s.db.CopyProjects(ctx, exportFile)
+}
+func (s *Service) GetProjectsCount(ctx context.Context) (int, error) {
+	return s.db.GetProjectsCount(ctx)
+}
+func (s *Service) FetchProjects(ctx context.Context) ([]pstorage.Project, error) {
+	return s.db.FetchProjects(ctx)
 }

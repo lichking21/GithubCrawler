@@ -124,50 +124,30 @@ func ExecuteProgram() error {
 	// Prepare all services
 	dbUrl, err := GetDBUrl()
 	if err != nil {
-		return fmt.Errorf("failed to get DB url: [%s]", err)
+		return fmt.Errorf("failed to get DB url: [%v]", err)
 	}
 	rabbitUrl, err := GetRabbitUrl()
 	if err != nil {
-		return fmt.Errorf("failed to get RabbitMq url: [%s]", err)
+		return fmt.Errorf("failed to get RabbitMq url: [%v]", err)
 	}
 	ghToken, err := GetGHToken()
 	if err != nil {
-		return fmt.Errorf("failed to get token from .env: [%s]", err)
+		return fmt.Errorf("failed to get token from .env: [%v]", err)
 	}
 	geminiKey, err := GetGeminiKey()
 	if err != nil {
-		return fmt.Errorf("failed to get Gemini key from .env: [%s]", err)
+		return fmt.Errorf("failed to get Gemini key from .env: [%v]", err)
 	}
 	redisUrl := "localhost:6379"
 
 	s, err := service.NewService(dbUrl, rabbitUrl, ghToken, redisUrl, geminiKey)
 	if err != nil {
-		return fmt.Errorf("failed to create new service: {%s}", err)
+		return fmt.Errorf("failed to create new service: {%v}", err)
 	}
 
-	// Set up program settings
-	topic := "cluster"
-	maxResults := 3
-
-	err = s.NewTable(ctx)
+	err = RunUI(s, ctx)
 	if err != nil {
-		return fmt.Errorf("failed to create new table: {%v}", err)
-	}
-
-	err = s.StartScrapping(ctx, topic, maxResults)
-	if err != nil {
-		return fmt.Errorf("failed to search for projects: {%v}", err)
-	}
-
-	// Main part
-	err = RunWorker(s, ctx, 3)
-	if err != nil {
-		return fmt.Errorf("failed to run workers: {%v}", err)
-	}
-
-	err = s.SelectProjects(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to select projects: {%v}", err)
+		return fmt.Errorf("failed to run program UI: {%v}", err)
 	}
 
 	return nil

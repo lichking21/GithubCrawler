@@ -104,7 +104,10 @@ func (dbc *DbClient) CopyProjects(ctx context.Context, exportFile string) error 
 	sqlString := `COPY (SELECT id, url, title, summary FROM projects)
 				TO STDOUT WITH CSV HEADER`
 
-	_, err := conn.Conn().PgConn().CopyTo(ctx, file, sqlString)
+	_, err = conn.Conn().PgConn().CopyTo(ctx, file, sqlString)
+	if err != nil {
+		return fmt.Errorf("failed to copy data to csv: {%w}", err)
+	}
 
 	return nil
 }

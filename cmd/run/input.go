@@ -56,8 +56,9 @@ func EnterWorkers(scanner *bufio.Scanner) (int, error) {
 
 func RunUI(s *service.Service, ctx context.Context) error {
 	scanner := bufio.NewScanner(os.Stdin)
-
+	exportfile := "projects"
 	fmt.Print("\033[H\033[2J")
+
 	for {
 		topic, err := EnterTopic(scanner)
 		if err != nil {
@@ -102,12 +103,23 @@ func RunUI(s *service.Service, ctx context.Context) error {
 			case "q", "quit", "exit":
 				return nil
 			case "get":
-				err = s.SelectProjects(ctx)
+				err = s.GetProjects(ctx)
 				if err != nil {
-					return fmt.Errorf("failed to select projects: {%v}", err)
+					return fmt.Errorf("failed to get projects: {%v}", err)
 				}
 				fmt.Printf("\nPress Enter to continue...")
-				scanner.Scan()
+			case "del":
+				err = s.DeleteProjects(ctx)
+				if err != nil {
+					return fmt.Errorf("failed to delete projects: {%v}", err)
+				}
+				fmt.Printf("\nPress Enter to continue...")
+			case "export":
+				err = s.ExportProjects(ctx, exportfile)
+				if err != nil {
+					return fmt.Errorf("failed to export porjects: {%v}", err)
+				}
+				fmt.Printf("\nPress Enter to continue...")
 			}
 		}
 	}

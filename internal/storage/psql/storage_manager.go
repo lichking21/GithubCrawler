@@ -111,3 +111,38 @@ func (dbc *DbClient) CopyProjects(ctx context.Context, exportFile string) error 
 
 	return nil
 }
+
+func (dbc *DbClient) GetProjectsCount(ctx context.Context) (int, error) {
+	var count int
+	err := dbc.client.QueryRow(ctx, "SELECT COUNT(*) FROM projects").Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get projects count: {%w}", err)
+	}
+	return count, nil
+}
+
+func (dbc *DbClient) FetchProjects(ctx context.Context) ([]Project, error) {
+	sqlString := `SELECT id, url, title, summary FROM projects ORDER BY id DESC`
+
+	rows, err := dbc.client.Query(ctx, sqlString)
+	if err != nil {
+		return nil, fmt.Errorf("failed to select projects from table: {%w}", err)
+	}
+	defer rows.Close()
+
+	var projects []Project
+
+	for rows.Next() {
+		p := Project{}
+		err := rows.Scan(&p.Id, &p.Url, &p.Title, &p.Summary)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan project row: {%w}", err)
+		}
+		projects = append(projects, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to iterate projects: {%w}", err)
+	}
+
+	return projects, nil
+}

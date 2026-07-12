@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"os"
 )
 
 func (dbc *DbClient) CreateTable(ctx context.Context) error {
@@ -76,11 +77,34 @@ func (dbc *DbClient) SelectProjects(ctx context.Context) error {
 	return nil
 }
 
-func (dbc *DbClient) ClearTable(ctx context.Context) {
+func (dbc *DbClient) TruncateProjects(ctx context.Context) error {
 	sqlString := `TRUNCATE TABLE projects RESTART IDENTITY`
 
 	_, err := dbc.client.Exec(ctx, sqlString)
 	if err != nil {
 		return fmt.Errorf("failed to truncate table: {%w}", err)
 	}
+
+	return nil
+}
+
+func (dbc *DbClient) CopyProjects(ctx context.Context, exportFile string) error {
+	conn, err := dbc.client.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get connection from the pool: {%w}", err)
+	}
+	defer conn.Release()
+
+	file, err := os.Create(exportFile)
+	if err != nil {
+		return fmt.Errorf("failed to create export file: {%w}", err)
+	}
+	defer file.Close()
+
+	sqlString := `COPY (SELECT id, url, title, summary FROM projects)
+				TO STDOUT WITH CSV HEADER`
+
+	_, err := conn.Conn().PgConn().CopyTo(ctx, file, sqlString)
+
+	return nil
 }

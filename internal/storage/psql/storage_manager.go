@@ -19,7 +19,7 @@ func (dbc *DbClient) CreateTable(ctx context.Context) error {
 		return fmt.Errorf("failed to create table: {%w}", err)
 	}
 
-	fmt.Printf("(DEBUG) >> Table %s was created", table.String())
+	fmt.Printf("(DEBUG) >> Table %s was created\n", table.String())
 
 	return nil
 }
@@ -44,14 +44,14 @@ func (dbc *DbClient) AddProject(ctx context.Context, project *Project) error {
 	return nil
 }
 
-func (dbc *DbClient) GetProject(ctx context.Context) error {
+func (dbc *DbClient) SelectProjects(ctx context.Context) error {
 	sqlString := `SELECT * FROM projects`
 
 	rows, err := dbc.client.Query(ctx, sqlString)
 	if err != nil {
 		return fmt.Errorf("failed to select projects from table: {%w}", err)
 	}
-	rows.Close()
+	defer rows.Close()
 
 	projects := []Project{}
 
@@ -65,10 +65,22 @@ func (dbc *DbClient) GetProject(ctx context.Context) error {
 
 		projects = append(projects, p)
 	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("failed to iterate projects: {%w}", err)
+	}
 
 	for _, p := range projects {
 		fmt.Println(p.Id, p.Url, p.Title, p.Summary)
 	}
 
 	return nil
+}
+
+func (dbc *DbClient) ClearTable(ctx context.Context) {
+	sqlString := `TRUNCATE TABLE projects RESTART IDENTITY`
+
+	_, err := dbc.client.Exec(ctx, sqlString)
+	if err != nil {
+		return fmt.Errorf("failed to truncate table: {%w}", err)
+	}
 }

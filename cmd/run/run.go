@@ -1,18 +1,21 @@
 package run
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"os"
-	"sync"
 
 	"github.com/joho/godotenv"
 	"github.com/lichking21/GithubCrawler/internal/service"
+	"github.com/lichking21/GithubCrawler/internal/web"
+)
+
+var (
+	envPath = flag.String("env", ".env", "Path to .env")
+	webPort = flag.String("port", ":8080", "Port to serve web interface on")
 )
 
 func LoadEnv() error {
-	envPath := flag.String("env", ".env", "Path to .env")
 	flag.Parse()
 
 	if err := godotenv.Load(*envPath); err != nil {
@@ -82,40 +85,8 @@ func GetGeminiKey() (string, error) {
 	return key, nil
 }
 
-func RunWorker(s *service.Service, ctx context.Context, numWorkers int) error {
-	var wg sync.WaitGroup
-	ready := make(chan struct{}, numWorkers)
-	start := make(chan struct{})
-
-	for i := 1; i <= numWorkers; i++ {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
-
-			err := s.ProceedRepo(ctx, id, ready, start)
-			if err != nil {
-				fmt.Printf("(ERROR) >> (worker %d) Stopped with error: {%v}", id, err)
-			}
-		}(i)
-	}
-
-	for i := 0; i < numWorkers; i++ {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ready:
-		}
-	}
-
-	close(start)
-	wg.Wait()
-
-	return nil
-}
-
 func ExecuteProgram() error {
 	fmt.Println("GithubCrawler started")
-	ctx := context.Background()
 
 	if err := LoadEnv(); err != nil {
 		return fmt.Errorf("(FATAL) >> Failed to load .env: [%s]", err)
@@ -145,9 +116,9 @@ func ExecuteProgram() error {
 		return fmt.Errorf("failed to create new service: {%v}", err)
 	}
 
-	err = RunUI(s, ctx)
+	err = web.StartServer(s, *webPort)
 	if err != nil {
-		return fmt.Errorf("failed to run program UI: {%v}", err)
+		return fmt.Errorf("failed to run web server: {%v}", err)
 	}
 
 	return nil

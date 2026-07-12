@@ -240,7 +240,12 @@ func (s *Service) CheckRateLimitError(err error) bool {
 func (s *Service) NewTable(ctx context.Context) error {
 	return s.db.CreateTable(ctx)
 }
-
-func (s *Service) SelectProjects(ctx context.Context) error {
-	return s.db.GetProject(ctx)
+func (s *Service) GetProjects(ctx context.Context) error {
+	return s.db.SelectProjects(ctx)
+}
+func (s *Service) DeleteProjects(ctx context.Context) error {
+	return s.db.TruncateProjects(ctx)
+}
+func (s *Service) ExportProjects(ctx context.Context, exportFile string) error {
+	return s.db.CopyProjects(ctx, exportFile)
 }

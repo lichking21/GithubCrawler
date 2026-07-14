@@ -1,0 +1,6 @@
+.git
+.env
+main
+cmd/main
+projects
+tmp

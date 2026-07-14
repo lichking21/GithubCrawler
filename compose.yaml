@@ -1,20 +1,42 @@
 services:
+  app:
+    build: .
+    env_file:
+      - .env
+    environment:
+      - "DB_HOST=postgres"
+      - "DB_PORT=5432"
+      - "REDIS_HOST=redis"
+      - "REDIS_PORT=6379"
+      - "RABBIT_HOST=rabbitmq"
+      - "RABBIT_PORT=5672"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_started
+      redis:
+        condition: service_started
+      rabbitmq:
+        condition: service_started
+    restart: unless-stopped
+
   redis:
     image: docker.io/library/redis:alpine
     ports:
-      - "6379:6379"
+      - "6380:6379"
     volumes:
       - redis_data:/data
     restart: unless-stopped
 
   postgres:
-    image: docker.io/library/postgres:alpine
+    image: docker.io/library/postgres:16-alpine
     environment:
       - "POSTGRES_USER=${DB_USER}"
       - "POSTGRES_PASSWORD=${DB_PASS}"
       - "POSTGRES_DB=${DB_NAME}"
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - "pg_data:/var/lib/postgresql/data"
     restart: unless-stopped
@@ -25,10 +47,15 @@ services:
       - "RABBITMQ_DEFAULT_USER=${RABBIT_USER}"
       - "RABBITMQ_DEFAULT_PASS=${RABBIT_PASS}"
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "5673:5672"
+      - "15673:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
     restart: unless-stopped
 
 volumes:

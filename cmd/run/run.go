@@ -1,6 +1,7 @@
 package run
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -19,6 +20,9 @@ func LoadEnv() error {
 	flag.Parse()
 
 	if err := godotenv.Load(*envPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 		return fmt.Errorf("Failed to load: %s, %w", *envPath, err)
 	}
 	return nil
@@ -34,6 +38,9 @@ func GetGHToken() (string, error) {
 }
 
 func GetDBUrl() (string, error) {
+	host := getEnvOrDefault("DB_HOST", "localhost")
+	port := getEnvOrDefault("DB_PORT", "5432")
+
 	user := os.Getenv("DB_USER")
 	if user == "" {
 		return "", fmt.Errorf("There is no DB_USER")
@@ -49,7 +56,7 @@ func GetDBUrl() (string, error) {
 		return "", fmt.Errorf("There is no DB_NAME")
 	}
 
-	url := fmt.Sprintf("postgres://%s:%s@localhost:5432/%s", user, pass, name)
+	url := fmt.Sprintf("postgres://%s:%s@%s:%s/%s", user, pass, host, port, name)
 	if url == "" {
 		return "", fmt.Errorf("Failed to create DB url string")
 	}
@@ -58,6 +65,9 @@ func GetDBUrl() (string, error) {
 }
 
 func GetRabbitUrl() (string, error) {
+	host := getEnvOrDefault("RABBIT_HOST", "localhost")
+	port := getEnvOrDefault("RABBIT_PORT", "5672")
+
 	user := os.Getenv("RABBIT_USER")
 	if user == "" {
 		return "", fmt.Errorf("There is no RABBIT_USER")
@@ -68,7 +78,7 @@ func GetRabbitUrl() (string, error) {
 		return "", fmt.Errorf("There is no RABBIT_PASS")
 	}
 
-	url := fmt.Sprintf("amqp://%s:%s@localhost:5672/", user, pass)
+	url := fmt.Sprintf("amqp://%s:%s@%s:%s/", user, pass, host, port)
 	if url == "" {
 		return "", fmt.Errorf("Failed to create RabbitMq connection string")
 	}
@@ -83,6 +93,22 @@ func GetGeminiKey() (string, error) {
 	}
 
 	return key, nil
+}
+
+func GetRedisUrl() string {
+	host := getEnvOrDefault("REDIS_HOST", "localhost")
+	port := getEnvOrDefault("REDIS_PORT", "6379")
+
+	return fmt.Sprintf("%s:%s", host, port)
+}
+
+func getEnvOrDefault(key, fallback string) string {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+
+	return value
 }
 
 func ExecuteProgram() error {
@@ -109,7 +135,7 @@ func ExecuteProgram() error {
 	if err != nil {
 		return fmt.Errorf("failed to get Gemini key from .env: [%v]", err)
 	}
-	redisUrl := "localhost:6379"
+	redisUrl := GetRedisUrl()
 
 	s, err := service.NewService(dbUrl, rabbitUrl, ghToken, redisUrl, geminiKey)
 	if err != nil {

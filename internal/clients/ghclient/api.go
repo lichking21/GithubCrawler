@@ -46,7 +46,7 @@ func (gh *GhClient) GetRepos(ctx context.Context, topic string, maxResults int) 
 }
 
 func (gh *GhClient) GetUrl(repo github.Repository) (string, error) {
-	url := repo.GetURL()
+	url := repo.GetHTMLURL()
 	if url == "" {
 		return "", fmt.Errorf("project url is empty")
 	}

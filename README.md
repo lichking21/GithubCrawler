@@ -21,7 +21,7 @@ Everything is containerized, you only need:
 
 **1. Clone the repository**
 ```
-git clone [https://github.com/lichking21/GithubCrawler.git](https://github.com/lichking21/GithubCrawler.git)
+git clone https://github.com/lichking21/GithubCrawler.git
 cd GithubCrawler
 ```
 **2. Configure environment variables**

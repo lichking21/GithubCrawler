@@ -5,17 +5,14 @@
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Repo Digest — HTMX</title>
-        <!-- Подтягиваем шрифты из прототипа -->
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
         <link
             href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
             rel="stylesheet"
         />
-        <!-- Оставляем HTMX -->
         <script src="https://unpkg.com/htmx.org@1.9.10"></script>
         <style>
-            /* Полный перенос CSS-переменных и ванильных стилей из прототипа */
             :root {
                 --paper: #e7eae3;
                 --panel: #fbfbf9;
@@ -272,7 +269,6 @@
 
             <div class="grid">
                 <aside class="controls">
-                    <!-- Пробрасываем hx-post для запуска воркеров[cite: 2] -->
                     <form
                         hx-post="/api/scrape"
                         hx-target="#status-panel"
@@ -298,7 +294,7 @@
                                 type="number"
                                 min="1"
                                 max="1000"
-                                value="100"
+                                value="3"
                             />
                         </div>
                         <div>
@@ -317,7 +313,6 @@
                     </form>
 
                     <div class="stack">
-                        <!-- Кнопки управления дёргают API через HTMX, как в оригинале[cite: 2] -->
                         <button
                             class="btn ghost"
                             hx-get="/api/results"
@@ -338,10 +333,8 @@
                 </aside>
 
                 <section class="results">
-                    <!-- Сюда HTMX инжектит стейт пуллинга[cite: 2] -->
                     {{ template "status" .Status }}
 
-                    <!-- Контейнер для таблицы[cite: 2] -->
                     <div
                         class="wrap"
                         id="results-container"

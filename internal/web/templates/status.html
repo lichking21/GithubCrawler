@@ -10,7 +10,6 @@
   <div class="lanes">
     <div class="lanes-top">
       <span>
-        <!-- Рендерим статус из бэка -->
         {{ if eq .Status "idle" }}Ожидание
         {{ else if eq .Status "scraping" }}Скрапинг: {{ .Workers }} воркеров
         {{ else if eq .Status "completed" }}Готово
@@ -23,7 +22,6 @@
     </div>
 
     <div class="lane-row">
-      <!-- Мапим прогресс на бар из прототипа[cite: 1, 3] -->
       <div class="lane">
         <i style="width: {{ if .Progress }}{{ .Progress }}{{ else }}0{{ end }}%"></i>
       </div>

@@ -74,29 +74,29 @@ func StartServer(s *service.Service, port string) error {
 	mux := http.NewServeMux()
 
 	// 1. GET / - Renders the main dashboard page
-	mux.HandleFunc("GET /", handleIndex(s))
+	mux.HandleFunc("GET /", HandleIndex(s))
 
 	// 2. POST /api/scrape - Starts background scraping
-	mux.HandleFunc("POST /api/scrape", handleScrape(s))
+	mux.HandleFunc("POST /api/scrape", HandleScrape(s))
 
 	// 3. GET /api/status - Returns status partial for HTMX polling
-	mux.HandleFunc("GET /api/status", handleStatus)
+	mux.HandleFunc("GET /api/status", HandleStatus)
 
 	// 4. GET /api/results - Returns table of projects
-	mux.HandleFunc("GET /api/results", handleResults(s))
+	mux.HandleFunc("GET /api/results", HandleResults(s))
 
 	// 5. DELETE /api/results - Clears database
-	mux.HandleFunc("DELETE /api/results", handleDeleteResults(s))
+	mux.HandleFunc("DELETE /api/results", HandleDeleteResults(s))
 
 	// 6. GET /api/export - Streams CSV export
-	mux.HandleFunc("GET /api/export", handleExport(s))
+	mux.HandleFunc("GET /api/export", HandleExport(s))
 
 	log.Printf("[WEB SERVER] Starting production-ready dashboard on http://localhost%s\n", port)
 	return http.ListenAndServe(port, mux)
 }
 
-// handleIndex renders index.html with current status and list of projects
-func handleIndex(s *service.Service) http.HandlerFunc {
+// HandleIndex renders index.html with current status and list of projects
+func HandleIndex(s *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 
@@ -127,8 +127,8 @@ func handleIndex(s *service.Service) http.HandlerFunc {
 	}
 }
 
-// handleScrape triggers the scraping flow in the background
-func handleScrape(s *service.Service) http.HandlerFunc {
+// HandleScrape triggers the scraping flow in the background
+func HandleScrape(s *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -169,7 +169,7 @@ func handleScrape(s *service.Service) http.HandlerFunc {
 		// Launch background scraper processing context
 		ctx := context.Background()
 		go func() {
-			// Record the starting row count in PostgreSQL so we only count new elements as progress
+			// Record the starting row count in DB so we only count new elements as progress
 			var startCount int
 			if count, err := s.GetProjectsCount(ctx); err == nil {
 				startCount = count
@@ -188,11 +188,11 @@ func handleScrape(s *service.Service) http.HandlerFunc {
 					case <-stopChan:
 						return
 					case <-ticker.C:
-						// Here we fetch count of rows in the PostgreSQL database to track real-time progress
+						// Fetch count of rows in the DB to track real-time progress
 						if currentCount, err := s.GetProjectsCount(ctx); err == nil {
 							diff := currentCount - startCount
 							if diff < 0 {
-								diff = currentCount // db cleared mid-scraping
+								diff = currentCount // DB cleared mid-scraping
 							}
 							globalStatus.Mu.Lock()
 							globalStatus.Processed = diff
@@ -205,7 +205,7 @@ func handleScrape(s *service.Service) http.HandlerFunc {
 			log.Printf("[SCRAPE] Starting GitHub scrape for topic: '%s' with %d workers\n", topic, workers)
 
 			// 1. Start scraping and publishing tasks to RabbitMQ
-			// Calls `s.StartScrapping` which connects to GitHub, filters via Redis, and publishes tasks to RabbitMQ
+			// Calls StartScrapping() which connects to GitHub, filters via Redis, and publishes tasks to RabbitMQ
 			err := s.StartScrapping(ctx, topic, limit)
 			if err != nil {
 				close(stopChan)
@@ -219,14 +219,14 @@ func handleScrape(s *service.Service) http.HandlerFunc {
 				return
 			}
 
-			// 2. Spawn consumer workers to fetch READMEs, ask Gemini/LLM, and save into PostgreSQL DB.
+			// 2. Spawn consumer workers to fetch README, ask llm, and save into DB.
 			err = s.RunWorkers(ctx, workers)
 
 			// Stop the background progress poller
 			close(stopChan)
 			wg.Wait()
 
-			// Perform final progress synchronization from PostgreSQL
+			// Perform final progress synchronization from postgres
 			if currentCount, err := s.GetProjectsCount(ctx); err == nil {
 				diff := currentCount - startCount
 				if diff < 0 {
@@ -259,13 +259,13 @@ func handleScrape(s *service.Service) http.HandlerFunc {
 	}
 }
 
-// handleStatus returns the status block. If completed, triggers table refresh via HTMX headers
-func handleStatus(w http.ResponseWriter, r *http.Request) {
+// HandleStatus returns the status block, if completed triggers table refresh via htmx headers
+func HandleStatus(w http.ResponseWriter, r *http.Request) {
 	globalStatus.Mu.RLock()
 	statusCopy := globalStatus.Copy()
 	globalStatus.Mu.RUnlock()
 
-	// If background scraping completed, attach the header to notify HTMX results table to refresh
+	// If background scraping completed, attach the header to notify htmx results table to refresh
 	if statusCopy.Status == "completed" {
 		w.Header().Set("HX-Trigger", "refresh-table")
 	}
@@ -274,12 +274,12 @@ func handleStatus(w http.ResponseWriter, r *http.Request) {
 	_ = tmpl.ExecuteTemplate(w, "status", statusCopy)
 }
 
-// handleResults fetches all items from the database and renders the results table
-func handleResults(s *service.Service) http.HandlerFunc {
+// HandleResults fetches all items from the database and renders the results table
+func HandleResults(s *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 
-		// Retrieve the records from PostgreSQL Database
+		// Retrieve the records from DB
 		projects, err := s.FetchProjects(ctx)
 		if err != nil {
 			log.Printf("[ERROR] Failed to fetch projects: %v", err)
@@ -292,8 +292,8 @@ func handleResults(s *service.Service) http.HandlerFunc {
 	}
 }
 
-// handleDeleteResults clears PostgreSQL projects table and renders the empty table view
-func handleDeleteResults(s *service.Service) http.HandlerFunc {
+// HandleDeleteResults clears DB projects table and renders the empty table view
+func HandleDeleteResults(s *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 
@@ -321,8 +321,8 @@ func handleDeleteResults(s *service.Service) http.HandlerFunc {
 	}
 }
 
-// handleExport reads PostgreSQL projects and writes them directly as a CSV download
-func handleExport(s *service.Service) http.HandlerFunc {
+// HandleExport reads DB projects and writes them directly as a csv download
+func HandleExport(s *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 

@@ -1,6 +1,7 @@
 package run
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -140,6 +141,11 @@ func ExecuteProgram() error {
 	s, err := service.NewService(dbUrl, rabbitUrl, ghToken, redisUrl, geminiKey)
 	if err != nil {
 		return fmt.Errorf("failed to create new service: {%v}", err)
+	}
+
+	err = s.NewTable(context.Background())
+	if err != nil {
+		return fmt.Errorf("failed to create new table: {%v}", err)
 	}
 
 	err = web.StartServer(s, *webPort)

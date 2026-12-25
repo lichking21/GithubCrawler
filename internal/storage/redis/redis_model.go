@@ -14,13 +14,13 @@ type RedisClient struct {
 
 func NewRedisClient(url string) (*RedisClient, error) {
 	rclient := redis.NewClient(&redis.Options{
-		Addr: "localhost:6379",
+		Addr: url,
 	})
 
 	pingCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	if err := rclient.Ping(pingCtx); err != nil {
+	if err := rclient.Ping(pingCtx).Err(); err != nil {
 		return nil, fmt.Errorf("Failed to connect to redis: %q", err)
 	}
 

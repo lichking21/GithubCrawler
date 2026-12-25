@@ -8,7 +8,7 @@ import (
 
 func (dbc *DbClient) CreateTable(ctx context.Context) error {
 	sqlString := `
-	CREATE TABLE IF NOT EXISTS projects (
+	CREATE TABLE IF NOT EXISTS public.projects (
 		id SERIAL PRIMARY KEY,
 		url TEXT NOT NULL,
 		title TEXT NOT NULL,
@@ -34,7 +34,7 @@ func (dbc *DbClient) NewProject(url string, title string, summary string) *Proje
 
 func (dbc *DbClient) AddProject(ctx context.Context, project *Project) error {
 	sqlString := `
-		INSERT INTO projects (url, title, summary)
+		INSERT INTO public.projects (url, title, summary)
 		VALUES ($1, $2, $3)`
 
 	_, err := dbc.client.Exec(ctx, sqlString, project.Url, project.Title, project.Summary)
@@ -46,7 +46,7 @@ func (dbc *DbClient) AddProject(ctx context.Context, project *Project) error {
 }
 
 func (dbc *DbClient) SelectProjects(ctx context.Context) error {
-	sqlString := `SELECT * FROM projects`
+	sqlString := `SELECT * FROM public.projects`
 
 	rows, err := dbc.client.Query(ctx, sqlString)
 	if err != nil {
@@ -78,7 +78,7 @@ func (dbc *DbClient) SelectProjects(ctx context.Context) error {
 }
 
 func (dbc *DbClient) TruncateProjects(ctx context.Context) error {
-	sqlString := `TRUNCATE TABLE projects RESTART IDENTITY`
+	sqlString := `TRUNCATE TABLE public.projects RESTART IDENTITY`
 
 	_, err := dbc.client.Exec(ctx, sqlString)
 	if err != nil {
@@ -101,7 +101,7 @@ func (dbc *DbClient) CopyProjects(ctx context.Context, exportFile string) error 
 	}
 	defer file.Close()
 
-	sqlString := `COPY (SELECT id, url, title, summary FROM projects)
+	sqlString := `COPY (SELECT id, url, title, summary FROM public.projects)
 				TO STDOUT WITH CSV HEADER`
 
 	_, err = conn.Conn().PgConn().CopyTo(ctx, file, sqlString)
@@ -114,7 +114,7 @@ func (dbc *DbClient) CopyProjects(ctx context.Context, exportFile string) error 
 
 func (dbc *DbClient) GetProjectsCount(ctx context.Context) (int, error) {
 	var count int
-	err := dbc.client.QueryRow(ctx, "SELECT COUNT(*) FROM projects").Scan(&count)
+	err := dbc.client.QueryRow(ctx, "SELECT COUNT(*) FROM public.projects").Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("failed to get projects count: {%w}", err)
 	}
@@ -122,7 +122,7 @@ func (dbc *DbClient) GetProjectsCount(ctx context.Context) (int, error) {
 }
 
 func (dbc *DbClient) FetchProjects(ctx context.Context) ([]Project, error) {
-	sqlString := `SELECT id, url, title, summary FROM projects ORDER BY id DESC`
+	sqlString := `SELECT id, url, title, summary FROM public.projects ORDER BY id DESC`
 
 	rows, err := dbc.client.Query(ctx, sqlString)
 	if err != nil {

@@ -292,6 +292,14 @@ func HandleDeleteResults(s *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 
+		// Keep the check and deletion under the same lock as HandleScrape.
+		globalStatus.Mu.Lock()
+		defer globalStatus.Mu.Unlock()
+		if globalStatus.Status == "scraping" {
+			http.Error(w, "Cannot clear results while scraping", http.StatusConflict)
+			return
+		}
+
 		log.Println("[DB] Truncating table 'projects'...")
 
 		// Truncate table in PostgreSQL
@@ -303,13 +311,9 @@ func HandleDeleteResults(s *service.Service) http.HandlerFunc {
 		}
 
 		// Reset active state to idle so user can start fresh
-		globalStatus.Mu.Lock()
-		if globalStatus.Status != "scraping" {
-			globalStatus.Status = "idle"
-			globalStatus.Processed = 0
-			globalStatus.Error = ""
-		}
-		globalStatus.Mu.Unlock()
+		globalStatus.Status = "idle"
+		globalStatus.Processed = 0
+		globalStatus.Error = ""
 
 		w.Header().Set("Content-Type", "text/html")
 		_ = tmpl.ExecuteTemplate(w, "table", nil)

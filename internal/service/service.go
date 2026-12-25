@@ -61,6 +61,11 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 		err := s.rabbit.PublishTask(ctx, task)
 		if err != nil {
 			fmt.Printf("(WARN) >> Couldn't push to RabbitMq %s: {%v}", url, err)
+
+			if err := s.redis.RemoveProjectUrl(ctx, url); err != nil {
+				return err
+			}
+
 			continue
 		}
 		publishedCount++
@@ -74,8 +79,20 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 }
 
 func (s *Service) RunWorkers(ctx context.Context, numWorkers int) error {
+	return runWorkers(ctx, numWorkers, s.ProceedRepo)
+}
+
+func runWorkers(ctx context.Context, numWorkers int, proceed func(context.Context, int, chan<- struct{}, <-chan struct{}) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+
 	var wg sync.WaitGroup
+	defer func() {
+		cancel()
+		wg.Wait()
+	}()
+
 	ready := make(chan struct{}, numWorkers)
+	errCh := make(chan error, numWorkers)
 	start := make(chan struct{})
 
 	for i := 1; i <= numWorkers; i++ {
@@ -83,8 +100,8 @@ func (s *Service) RunWorkers(ctx context.Context, numWorkers int) error {
 		go func(id int) {
 			defer wg.Done()
 
-			err := s.ProceedRepo(ctx, id, ready, start)
-			if err != nil {
+			if err := proceed(ctx, id, ready, start); err != nil {
+				errCh <- err
 				fmt.Printf("(ERROR) >> (worker %d) Stopped with error: {%v}", id, err)
 			}
 		}(i)
@@ -92,6 +109,8 @@ func (s *Service) RunWorkers(ctx context.Context, numWorkers int) error {
 
 	for i := 0; i < numWorkers; i++ {
 		select {
+		case err := <-errCh:
+			return err
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ready:
@@ -99,9 +118,27 @@ func (s *Service) RunWorkers(ctx context.Context, numWorkers int) error {
 	}
 
 	close(start)
-	wg.Wait()
 
-	return nil
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-done:
+		// A worker error and completion can become ready at the same time.
+		select {
+		case err := <-errCh:
+			return err
+		default:
+			return ctx.Err()
+		}
+	}
 }
 
 func (s *Service) ProceedRepo(ctx context.Context, workerID int, ready chan<- struct{}, start <-chan struct{}) error {
@@ -144,7 +181,10 @@ func (s *Service) ProceedRepo(ctx context.Context, workerID int, ready chan<- st
 			return nil
 		case msg, ok := <-msgs:
 			if !ok {
-				return nil
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				return fmt.Errorf("worker %d: message channel closed unexpectedly", workerID)
 			}
 			if err := s.ProcessRepoMessage(ctx, workerID, msg); err != nil {
 				fmt.Printf("(ERROR) >> (worker %d) Failed to process message: {%v}\n", workerID, err)
@@ -277,7 +317,14 @@ func (s *Service) GetProjects(ctx context.Context) error {
 	return s.db.SelectProjects(ctx)
 }
 func (s *Service) DeleteProjects(ctx context.Context) error {
-	return s.db.TruncateProjects(ctx)
+	if err := s.db.TruncateProjects(ctx); err != nil {
+		return err
+	}
+	if err := s.redis.ClearProjects(ctx); err != nil {
+		return err
+	}
+
+	return nil
 }
 func (s *Service) ExportProjects(ctx context.Context, exportFile string) error {
 	return s.db.CopyProjects(ctx, exportFile)

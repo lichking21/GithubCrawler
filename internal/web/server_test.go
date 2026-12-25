@@ -2,6 +2,8 @@ package web
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	pstorage "github.com/lichking21/GithubCrawler/internal/storage/psql"
@@ -50,5 +52,26 @@ func TestTemplatesRender(t *testing.T) {
 				t.Fatalf("render %s produced empty output", tc.name)
 			}
 		})
+	}
+}
+
+func TestHandleDeleteResultsRejectsActiveScrape(t *testing.T) {
+	globalStatus.Mu.Lock()
+	previous := globalStatus.ScrapeStatus
+	globalStatus.Status = "scraping"
+	globalStatus.Mu.Unlock()
+	t.Cleanup(func() {
+		globalStatus.Mu.Lock()
+		globalStatus.ScrapeStatus = previous
+		globalStatus.Mu.Unlock()
+	})
+
+	// No service is needed: the request must be rejected before touching storage.
+	req := httptest.NewRequest(http.MethodDelete, "/api/results", nil)
+	rec := httptest.NewRecorder()
+	HandleDeleteResults(nil)(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected status %d, got %d", http.StatusConflict, rec.Code)
 	}
 }

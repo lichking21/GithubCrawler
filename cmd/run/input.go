@@ -56,7 +56,7 @@ func EnterWorkers(scanner *bufio.Scanner) (int, error) {
 
 func RunUI(s *service.Service, ctx context.Context) error {
 	scanner := bufio.NewScanner(os.Stdin)
-	exportfile := "projects"
+	exportfile := "../projects.csv"
 	fmt.Print("\033[H\033[2J")
 
 	for {
@@ -90,7 +90,7 @@ func RunUI(s *service.Service, ctx context.Context) error {
 		}
 
 		// Main part
-		err = RunWorker(s, ctx, workers)
+		err = s.RunWorkers(ctx, workers)
 		if err != nil {
 			return fmt.Errorf("failed to run workers: {%v}", err)
 		}

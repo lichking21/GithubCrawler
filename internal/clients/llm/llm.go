@@ -9,13 +9,13 @@ import (
 
 func (lc *LLMClient) SummarizeReadme(ctx context.Context, repoReadme string, repoName string) (string, error) {
 	prompt := fmt.Sprintf(
-		"Summarize this project's readme - %s, highlight main features: %s", repoName, repoReadme)
+		"Summarize this project's readme - %s, highlight main features, max is 5 sentences: %s", repoName, repoReadme)
 
 	parts := []*genai.Part{{Text: prompt}}
 
 	response, err := lc.client.Models.GenerateContent(
 		ctx,
-		"gemini-3.5-flash",
+		"gemini-3.1-flash-lite",
 		[]*genai.Content{{Parts: parts}},
 		nil)
 	if err != nil {

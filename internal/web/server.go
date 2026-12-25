@@ -25,21 +25,25 @@ var tmpl = template.Must(template.ParseFS(templateFS,
 	"templates/table.html",
 ))
 
-// ScrapeState maintains thread-safe scraping progress state
-type ScrapeState struct {
-	Mu        sync.RWMutex
+type ScrapeStatus struct {
 	Topic     string
 	Limit     int
 	Workers   int
-	Status    string // "idle", "scraping", "completed", "failed"
+	Status    string
 	Total     int
 	Processed int
 	Error     string
 	StartTime time.Time
 }
 
+// ScrapeState maintains thread-safe scraping progress state
+type ScrapeState struct {
+	Mu sync.RWMutex
+	ScrapeStatus
+}
+
 // Progress calculates the percentage progress
-func (s *ScrapeState) Progress() int {
+func (s ScrapeStatus) Progress() int {
 	if s.Total <= 0 {
 		return 0
 	}
@@ -51,22 +55,13 @@ func (s *ScrapeState) Progress() int {
 }
 
 // Copy performs a safe deep copy of the state fields under a lock to prevent template data races
-func (s *ScrapeState) Copy() ScrapeState {
-	return ScrapeState{
-		Topic:     s.Topic,
-		Limit:     s.Limit,
-		Workers:   s.Workers,
-		Status:    s.Status,
-		Total:     s.Total,
-		Processed: s.Processed,
-		Error:     s.Error,
-		StartTime: s.StartTime,
-	}
+func (s *ScrapeState) Copy() ScrapeStatus {
+	return s.ScrapeStatus
 }
 
 // Global active scrape status
 var globalStatus = &ScrapeState{
-	Status: "idle",
+	ScrapeStatus: ScrapeStatus{Status: "idle"},
 }
 
 // StartServer sets up the web server routes and listens on the given port
@@ -112,7 +107,7 @@ func HandleIndex(s *service.Service) http.HandlerFunc {
 		globalStatus.Mu.RUnlock()
 
 		data := struct {
-			Status   ScrapeState
+			Status   ScrapeStatus
 			Projects any
 		}{
 			Status:   statusCopy,

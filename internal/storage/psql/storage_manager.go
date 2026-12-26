@@ -20,6 +20,14 @@ func (dbc *DbClient) CreateTable(ctx context.Context) error {
 		return fmt.Errorf("failed to create table: {%w}", err)
 	}
 
+	uniqStr := `
+		CREATE UNIQUE INDEX IF NOT EXISTS unique_projects_url
+		ON public.projects(url)`
+
+	if _, err := dbc.client.Exec(ctx, uniqStr); err != nil {
+		return fmt.Errorf("failed to create unique index: {%w}", err)
+	}
+
 	fmt.Printf("(DEBUG) >> Table %s was created\n", table.String())
 
 	return nil
@@ -35,7 +43,8 @@ func (dbc *DbClient) NewProject(url string, title string, summary string) *Proje
 func (dbc *DbClient) AddProject(ctx context.Context, project *Project) error {
 	sqlString := `
 		INSERT INTO public.projects (url, title, summary)
-		VALUES ($1, $2, $3)`
+		VALUES ($1, $2, $3)
+		ON CONFLICT (url) DO NOTHING`
 
 	_, err := dbc.client.Exec(ctx, sqlString, project.Url, project.Title, project.Summary)
 	if err != nil {

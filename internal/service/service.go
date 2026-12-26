@@ -216,7 +216,6 @@ func (s *Service) ProcessRepoMessage(ctx context.Context, workerID int, msg amqp
 	fmt.Printf("(DEBUG) >> (worker %d) Fetching README for %s/%s\n", workerID, task.Owner, task.Name)
 	// Get README with backoff
 	var repoReadme string
-	requeueReadme := false
 	err := backoff.Retry(func() error {
 		var err error
 		readmeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -225,12 +224,10 @@ func (s *Service) ProcessRepoMessage(ctx context.Context, workerID int, msg amqp
 		repoReadme, err = s.github.GetRepoReadme(readmeCtx, task.Owner, task.Name)
 		if err != nil {
 			if s.CheckRateLimitError(err) {
-				requeueReadme = true
 				fmt.Printf("(WARN) >> (worker %d) GitHub rate limit hit for %s/%s README. Retrying...\n",
 					workerID, task.Owner, task.Name)
 				return err
 			}
-			requeueReadme = false
 			return backoff.Permanent(err)
 		}
 		return nil
@@ -239,7 +236,7 @@ func (s *Service) ProcessRepoMessage(ctx context.Context, workerID int, msg amqp
 	if err != nil {
 		fmt.Printf("(WARN) >> (worker %d) Failed to get project %s/%s README: {%v}\n",
 			workerID, task.Owner, task.Name, err)
-		msg.Nack(false, requeueReadme)
+		msg.Nack(false, ctx.Err() != nil)
 		return err
 	}
 	b.Reset()
@@ -247,7 +244,6 @@ func (s *Service) ProcessRepoMessage(ctx context.Context, workerID int, msg amqp
 	fmt.Printf("(DEBUG) >> (worker %d) Summarizing README for %s/%s\n", workerID, task.Owner, task.Name)
 	// Get summary with backoff
 	var summary string
-	requeueSummary := false
 	err = backoff.Retry(func() error {
 		var err error
 		llmCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
@@ -256,12 +252,10 @@ func (s *Service) ProcessRepoMessage(ctx context.Context, workerID int, msg amqp
 		summary, err = s.llm.SummarizeReadme(llmCtx, repoReadme, task.Name)
 		if err != nil {
 			if s.CheckRateLimitError(err) {
-				requeueSummary = true
 				fmt.Printf("(WARN) >> (worker %d) LLM hit rate limit for %s/%s. Retrying...\n",
 					workerID, task.Owner, task.Name)
 				return err
 			}
-			requeueSummary = false
 			return backoff.Permanent(err)
 		}
 		return nil
@@ -270,17 +264,20 @@ func (s *Service) ProcessRepoMessage(ctx context.Context, workerID int, msg amqp
 	if err != nil {
 		fmt.Printf("(WARN) >> (worker %d) Failed to summarize project %s/%s README: {%v}\n",
 			workerID, task.Owner, task.Name, err)
-		msg.Nack(false, requeueSummary)
+		msg.Nack(false, ctx.Err() != nil)
 		return err
 	}
 
 	fmt.Printf("(DEBUG) >> (worker %d) Saving project %s/%s\n", workerID, task.Owner, task.Name)
 	project := s.db.NewProject(task.URL, task.Name, summary)
-	err = s.db.AddProject(ctx, project)
+	err = backoff.Retry(func() error {
+		dbCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		return s.db.AddProject(dbCtx, project)
+	}, backoff.WithContext(backoff.WithMaxRetries(b, 2), ctx))
+
 	if err != nil {
-		fmt.Printf("(ERROR) >> (worker %d) Failed to add project %s to table: {%v}\n",
-			workerID, task.Name, err)
-		msg.Nack(false, true)
+		msg.Nack(false, ctx.Err() != nil)
 		return err
 	}
 

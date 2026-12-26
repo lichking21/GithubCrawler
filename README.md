@@ -38,6 +38,11 @@ If you are using Docker
 ```
 docker-compose up -d --build
 ```
+```
+podman-compose exec rabbitmq rabbitmqctl set_policy repos-dlx '^repos_queue$' '{"dead-letter-exchange":"","dead-letter-routing-key":"repos_failed"}' --apply-to queues
+```
+Configure the dead-letter policy to route failed tasks to the repos_failed queue after retry attempts are exhausted.
+
 **4. Open the application**
 http://localhost:8080
 

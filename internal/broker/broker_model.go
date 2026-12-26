@@ -34,5 +34,12 @@ func NewRabbitMqClient(url string) (*RabbitMqClient, error) {
 		return nil, fmt.Errorf("Failed to declare queue: [%q]", err)
 	}
 
+	_, err = ch.QueueDeclare(
+		"repos_failed", true, false, false, false, nil,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to declare failed queue: %w", err)
+	}
+
 	return &RabbitMqClient{rconn, ch}, nil
 }

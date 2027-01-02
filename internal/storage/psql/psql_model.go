@@ -9,10 +9,20 @@ import (
 )
 
 type Project struct {
-	Id      uint64 `postgresql:"id"`
-	Url     string `postgresql:"url"`
-	Title   string `postgresql:"title"`
-	Summary string `postgresql:"summary"`
+	Id              uint64     `postgresql:"id"`
+	Url             string     `postgresql:"url"`
+	Title           string     `postgresql:"title"`
+	Summary         string     `postgresql:"summary"`
+	Language        string     `postgresql:"language"`
+	StarsCount      int        `postgresql:"stars_count"`
+	ForksCount      int        `postgresql:"forks_count"`
+	OpenIssuesCount int        `postgresql:"open_issues_count"`
+	Topics          []string   `postgresql:"topics"`
+	License         string     `postgresql:"license"`
+	Archived        bool       `postgresql:"archived"`
+	PushedAt        *time.Time `postgresql:"pushed_at"`
+	UpdatedAt       *time.Time `postgresql:"updated_at"`
+	FetchedAt       *time.Time `postgresql:"fetched_at"`
 }
 
 type DbClient struct {

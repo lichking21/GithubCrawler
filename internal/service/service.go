@@ -30,7 +30,6 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 			fmt.Printf("(WARN) >> Couldn't get project's url: {%v}\n", err)
 			continue
 		}
-		urls = append(urls, url)
 
 		owner, err := s.github.GetRepoOwner(*repo)
 		if err != nil {
@@ -42,12 +41,44 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 			fmt.Printf("(WARN) >> Couldn't get project's name: {%v}\n", err)
 			continue
 		}
+		lang, err := s.github.GetRepoLang(*repo)
+		if err != nil {
+			fmt.Printf("(WARN) >> Couldn't get project's language: {%v}\n", err)
+			continue
+		}
+		stars_count := s.github.GetRepoStarsCount(*repo)
+		forks_count := s.github.GetRepoForksCount(*repo)
+		open_issues_count := s.github.GetRepoOpenIssuesCount(*repo)
+		topics := s.github.GetRepoTopics(*repo)
+		license := s.github.GetRepoLicense(*repo)
+		archived := s.github.GetRepoIsArchived(*repo)
+		fetched_at := time.Now().UTC()
+		pushed_at, err := s.github.GetRepoPushedAt(*repo)
+		if err != nil {
+			fmt.Printf("(WARN) >> Couldn't get project's pushed_at: {%v}\n", err)
+		}
+		updated_at, err := s.github.GetRepoUpdateAt(*repo)
+		if err != nil {
+			fmt.Printf("(WARN) >> Couldn't get project's updated_at: {%v}\n", err)
+		}
 
 		repoMap[url] = broker.RepoTask{
-			URL:   url,
-			Owner: owner,
-			Name:  name,
+			URL:             url,
+			Owner:           owner,
+			Name:            name,
+			Language:        lang,
+			StarsCount:      stars_count,
+			ForksCount:      forks_count,
+			OpenIssuesCount: open_issues_count,
+			Topics:          topics,
+			License:         license,
+			Archived:        archived,
+			PushedAt:        pushed_at,
+			UpdatedAt:       updated_at,
+			FetchedAt:       fetched_at,
 		}
+
+		urls = append(urls, url)
 	}
 
 	filteredUrls, err := s.redis.FilterNewProjects(ctx, urls)
@@ -269,7 +300,11 @@ func (s *Service) ProcessRepoMessage(ctx context.Context, workerID int, msg amqp
 	}
 
 	fmt.Printf("(DEBUG) >> (worker %d) Saving project %s/%s\n", workerID, task.Owner, task.Name)
-	project := s.db.NewProject(task.URL, task.Name, summary)
+	project := s.db.NewProject(
+		task.URL, task.Name, summary, task.Language, task.StarsCount, task.ForksCount,
+		task.OpenIssuesCount, task.Topics, task.License, task.Archived,
+		task.PushedAt, task.UpdatedAt, task.FetchedAt,
+	)
 	err = backoff.Retry(func() error {
 		dbCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()

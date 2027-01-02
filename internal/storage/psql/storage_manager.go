@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 )
 
 func (dbc *DbClient) CreateTable(ctx context.Context) error {
@@ -12,12 +13,39 @@ func (dbc *DbClient) CreateTable(ctx context.Context) error {
 		id SERIAL PRIMARY KEY,
 		url TEXT NOT NULL,
 		title TEXT NOT NULL,
-		summary TEXT NOT NULL
+		summary TEXT NOT NULL,
+		language VARCHAR,
+		stars_count INT,
+		forks_count INT,
+		open_issues_count INT,
+		topics TEXT[],
+		license TEXT,
+		archived BOOLEAN,
+		pushed_at TIMESTAMPTZ,
+		updated_at TIMESTAMPTZ,
+		fetched_at TIMESTAMPTZ
 	)`
 
 	table, err := dbc.client.Exec(ctx, sqlString)
 	if err != nil {
 		return fmt.Errorf("failed to create table: {%w}", err)
+	}
+
+	// Extend existing installations without deleting previously collected projects.
+	migration := `
+		ALTER TABLE public.projects
+			ADD COLUMN IF NOT EXISTS language VARCHAR,
+			ADD COLUMN IF NOT EXISTS stars_count INT,
+			ADD COLUMN IF NOT EXISTS forks_count INT,
+			ADD COLUMN IF NOT EXISTS open_issues_count INT,
+			ADD COLUMN IF NOT EXISTS topics TEXT[],
+			ADD COLUMN IF NOT EXISTS license TEXT,
+			ADD COLUMN IF NOT EXISTS archived BOOLEAN,
+			ADD COLUMN IF NOT EXISTS pushed_at TIMESTAMPTZ,
+			ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ,
+			ADD COLUMN IF NOT EXISTS fetched_at TIMESTAMPTZ`
+	if _, err := dbc.client.Exec(ctx, migration); err != nil {
+		return fmt.Errorf("failed to add project metadata columns: %w", err)
 	}
 
 	uniqStr := `
@@ -33,20 +61,46 @@ func (dbc *DbClient) CreateTable(ctx context.Context) error {
 	return nil
 }
 
-func (dbc *DbClient) NewProject(url string, title string, summary string) *Project {
+func optionalTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
+func (dbc *DbClient) NewProject(url string, title string, summary string, language string, starsCount int,
+	forksCount int, openIssuesCount int, topics []string, license string, archived bool,
+	pushedAt time.Time, updatedAt time.Time, fetchedAt time.Time) *Project {
 	return &Project{
-		Url:     url,
-		Title:   title,
-		Summary: summary}
+		Url:             url,
+		Title:           title,
+		Summary:         summary,
+		Language:        language,
+		StarsCount:      starsCount,
+		ForksCount:      forksCount,
+		OpenIssuesCount: openIssuesCount,
+		License:         license,
+		Topics:          topics,
+		Archived:        archived,
+		PushedAt:        optionalTime(pushedAt),
+		UpdatedAt:       optionalTime(updatedAt),
+		FetchedAt:       optionalTime(fetchedAt),
+	}
 }
 
 func (dbc *DbClient) AddProject(ctx context.Context, project *Project) error {
 	sqlString := `
-		INSERT INTO public.projects (url, title, summary)
-		VALUES ($1, $2, $3)
+		INSERT INTO public.projects (url, title, summary, language, stars_count, forks_count,
+		open_issues_count, topics, license, archived, pushed_at, updated_at, fetched_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		ON CONFLICT (url) DO NOTHING`
 
-	_, err := dbc.client.Exec(ctx, sqlString, project.Url, project.Title, project.Summary)
+	_, err := dbc.client.Exec(ctx, sqlString,
+		project.Url, project.Title, project.Summary, project.Language,
+		project.StarsCount, project.ForksCount, project.OpenIssuesCount,
+		project.Topics, project.License, project.Archived,
+		project.PushedAt, project.UpdatedAt, project.FetchedAt,
+	)
 	if err != nil {
 		return fmt.Errorf("failed to insert project into table: {%w}", err)
 	}
@@ -55,28 +109,9 @@ func (dbc *DbClient) AddProject(ctx context.Context, project *Project) error {
 }
 
 func (dbc *DbClient) SelectProjects(ctx context.Context) error {
-	sqlString := `SELECT * FROM public.projects`
-
-	rows, err := dbc.client.Query(ctx, sqlString)
+	projects, err := dbc.FetchProjects(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to select projects from table: {%w}", err)
-	}
-	defer rows.Close()
-
-	projects := []Project{}
-
-	for rows.Next() {
-		p := Project{}
-		err := rows.Scan(&p.Id, &p.Url, &p.Title, &p.Summary)
-		if err != nil {
-			fmt.Printf("(ERROR) >> failed to get project %d. %s", p.Id, p.Title)
-			continue
-		}
-
-		projects = append(projects, p)
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("failed to iterate projects: {%w}", err)
+		return err
 	}
 
 	for _, p := range projects {
@@ -131,7 +166,13 @@ func (dbc *DbClient) GetProjectsCount(ctx context.Context) (int, error) {
 }
 
 func (dbc *DbClient) FetchProjects(ctx context.Context) ([]Project, error) {
-	sqlString := `SELECT id, url, title, summary FROM public.projects ORDER BY id DESC`
+	sqlString := `
+		SELECT id, url, title, summary,
+			COALESCE(language, ''), COALESCE(stars_count, 0),
+			COALESCE(forks_count, 0), COALESCE(open_issues_count, 0),
+			COALESCE(topics, ARRAY[]::TEXT[]), COALESCE(license, ''),
+			COALESCE(archived, FALSE), pushed_at, updated_at, fetched_at
+		FROM public.projects ORDER BY id DESC`
 
 	rows, err := dbc.client.Query(ctx, sqlString)
 	if err != nil {
@@ -143,7 +184,12 @@ func (dbc *DbClient) FetchProjects(ctx context.Context) ([]Project, error) {
 
 	for rows.Next() {
 		p := Project{}
-		err := rows.Scan(&p.Id, &p.Url, &p.Title, &p.Summary)
+		err := rows.Scan(
+			&p.Id, &p.Url, &p.Title, &p.Summary, &p.Language,
+			&p.StarsCount, &p.ForksCount, &p.OpenIssuesCount,
+			&p.Topics, &p.License, &p.Archived,
+			&p.PushedAt, &p.UpdatedAt, &p.FetchedAt,
+		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan project row: {%w}", err)
 		}

@@ -49,8 +49,9 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 		stars_count := s.github.GetRepoStarsCount(*repo)
 		forks_count := s.github.GetRepoForksCount(*repo)
 		open_issues_count := s.github.GetRepoOpenIssuesCount(*repo)
-		license := s.github.GetRepoLicense(*repo)
 		topics := s.github.GetRepoTopics(*repo)
+		license := s.github.GetRepoLicense(*repo)
+		archived := s.github.GetRepoIsArchived(*repo)
 		fetched_at := time.Now().UTC()
 		pushed_at, err := s.github.GetRepoPushedAt(*repo)
 		if err != nil {
@@ -71,11 +72,12 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 			StarsCount:      stars_count,
 			ForksCount:      forks_count,
 			OpenIssuesCount: open_issues_count,
+			Topics:          topics,
+			License:         license,
+			Archived:        archived,
 			PushedAt:        pushed_at,
 			UpdatedAt:       updated_at,
 			FetchedAt:       fetched_at,
-			Topics:          topics,
-			License:         license,
 		}
 
 		urls = append(urls, url)

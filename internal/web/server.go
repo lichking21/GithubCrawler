@@ -9,9 +9,11 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/lichking21/GithubCrawler/internal/clients/ghclient"
 	"github.com/lichking21/GithubCrawler/internal/service"
 )
 
@@ -122,6 +124,39 @@ func HandleIndex(s *service.Service) http.HandlerFunc {
 	}
 }
 
+func parseSearchFilter(r *http.Request) (ghclient.SearchFilter, error) {
+	if err := r.ParseForm(); err != nil {
+		return ghclient.SearchFilter{}, err
+	}
+	filter := ghclient.SearchFilter{
+		Topic:    strings.TrimSpace(r.FormValue("topic")),
+		Language: strings.TrimSpace(r.FormValue("language")),
+		License:  strings.TrimSpace(r.FormValue("license")),
+	}
+	if stars := strings.TrimSpace(r.FormValue("min_stars")); stars != "" {
+		count, err := strconv.Atoi(stars)
+		if err != nil || count < 0 {
+			return filter, fmt.Errorf("min_stars must be a non-negative integer")
+		}
+		filter.MinStars = count
+	}
+	switch strings.ToLower(strings.TrimSpace(r.FormValue("include_archived"))) {
+	case "on", "true", "1":
+		filter.IncludeArchived = true
+	case "", "off", "false", "0":
+	default:
+		return filter, fmt.Errorf("invalid include_archived value")
+	}
+	if value := strings.TrimSpace(r.FormValue("pushed_after")); value != "" {
+		date, err := time.Parse(time.DateOnly, value)
+		if err != nil {
+			return filter, fmt.Errorf("pushed_after must use YYYY-MM-DD format")
+		}
+		filter.PushedAfter = &date
+	}
+	return filter, nil
+}
+
 // HandleScrape triggers the scraping flow in the background
 func HandleScrape(s *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +165,11 @@ func HandleScrape(s *service.Service) http.HandlerFunc {
 			return
 		}
 
-		topic := r.FormValue("topic")
+		filter, err := parseSearchFilter(r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		limitStr := r.FormValue("limit")
 		workersStr := r.FormValue("workers")
 
@@ -151,7 +190,7 @@ func HandleScrape(s *service.Service) http.HandlerFunc {
 		}
 
 		// Initialize active scrape status
-		globalStatus.Topic = topic
+		globalStatus.Topic = filter.Topic
 		globalStatus.Limit = limit
 		globalStatus.Workers = workers
 		globalStatus.Status = "scraping"
@@ -197,11 +236,11 @@ func HandleScrape(s *service.Service) http.HandlerFunc {
 				}
 			}()
 
-			log.Printf("[SCRAPE] Starting GitHub scrape for topic: '%s' with %d workers\n", topic, workers)
+			log.Printf("[SCRAPE] Starting GitHub scrape for topic: '%s' with %d workers\n", filter.Topic, workers)
 
 			// 1. Start scraping and publishing tasks to RabbitMQ
 			// Calls StartScrapping() which connects to GitHub, filters via Redis, and publishes tasks to RabbitMQ
-			err := s.StartScrapping(ctx, topic, limit)
+			err := s.StartScrapping(ctx, limit, filter)
 			if err != nil {
 				close(stopChan)
 				wg.Wait()

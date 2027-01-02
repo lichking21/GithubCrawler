@@ -3,17 +3,49 @@ package ghclient
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/go-github/v88/github"
 )
 
-func (gh *GhClient) GetRepos(ctx context.Context, topic string, maxResults int) ([]*github.Repository, error) {
+func (gh *GhClient) ReposSearchFilter(filter SearchFilter) string {
+	var parts []string
+	if filter.Topic != "" {
+		parts = append(parts, fmt.Sprintf("%s in:name", filter.Topic))
+	}
+	if filter.Language != "" {
+		language := filter.Language
+		if strings.ContainsAny(language, " \t") {
+			language = fmt.Sprintf("%q", language)
+		}
+		parts = append(parts, "language:"+language)
+	}
+	if filter.MinStars > 0 {
+		parts = append(parts, fmt.Sprintf("stars:>=%d", filter.MinStars))
+	}
+	if filter.License != "" {
+		parts = append(parts, "license:"+filter.License)
+	}
+	if !filter.IncludeArchived {
+		parts = append(parts, "archived:false")
+	}
+	if filter.PushedAfter != nil {
+		parts = append(parts, "pushed:>="+filter.PushedAfter.Format(time.DateOnly))
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "stars:>=0")
+	}
+
+	return strings.Join(parts, " ")
+}
+
+func (gh *GhClient) GetRepos(ctx context.Context, maxResults int, filter SearchFilter) ([]*github.Repository, error) {
 	if gh.client == nil {
 		return nil, fmt.Errorf("GitHub client is not initialized")
 	}
 
-	query := fmt.Sprintf("%s in:name", topic)
+	query := gh.ReposSearchFilter(filter)
 	opts := &github.SearchOptions{
 		Sort:        "stars",
 		Order:       "desc",

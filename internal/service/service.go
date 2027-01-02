@@ -56,12 +56,10 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 		pushed_at, err := s.github.GetRepoPushedAt(*repo)
 		if err != nil {
 			fmt.Printf("(WARN) >> Couldn't get project's pushed_at: {%v}\n", err)
-			continue
 		}
 		updated_at, err := s.github.GetRepoUpdateAt(*repo)
 		if err != nil {
-			fmt.Printf("(WARN) >> Couldn't get project's language: {%v}\n", err)
-			continue
+			fmt.Printf("(WARN) >> Couldn't get project's updated_at: {%v}\n", err)
 		}
 
 		repoMap[url] = broker.RepoTask{
@@ -302,7 +300,11 @@ func (s *Service) ProcessRepoMessage(ctx context.Context, workerID int, msg amqp
 	}
 
 	fmt.Printf("(DEBUG) >> (worker %d) Saving project %s/%s\n", workerID, task.Owner, task.Name)
-	project := s.db.NewProject(task.URL, task.Name, summary)
+	project := s.db.NewProject(
+		task.URL, task.Name, summary, task.Language, task.StarsCount, task.ForksCount,
+		task.OpenIssuesCount, task.Topics, task.License, task.Archived,
+		task.PushedAt, task.UpdatedAt, task.FetchedAt,
+	)
 	err = backoff.Retry(func() error {
 		dbCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()

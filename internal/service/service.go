@@ -42,11 +42,39 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 			fmt.Printf("(WARN) >> Couldn't get project's name: {%v}\n", err)
 			continue
 		}
+		lang, err := s.github.GetRepoLang(*repo)
+		if err != nil {
+			fmt.Printf("(WARN) >> Couldn't get project's language: {%v}\n", err)
+			continue
+		}
+		stars_count := s.github.GetRepoStarsCount(*repo)
+		forks_count := s.github.GetRepoForksCount(*repo)
+		open_issues_count := s.github.GetRepoOpenIssuesCount(*repo)
+		license := s.github.GetRepoLicense(*repo)
+		fetched_at := time.Now().UTC()
+		pushed_at, err := s.github.GetRepoPushedAt(*repo)
+		if err != nil {
+			fmt.Printf("(WARN) >> Couldn't get project's pushed_at: {%v}\n", err)
+			continue
+		}
+		updated_at, err := s.github.GetRepoUpdateAt(*repo)
+		if err != nil {
+			fmt.Printf("(WARN) >> Couldn't get project's language: {%v}\n", err)
+			continue
+		}
 
 		repoMap[url] = broker.RepoTask{
-			URL:   url,
-			Owner: owner,
-			Name:  name,
+			URL:             url,
+			Owner:           owner,
+			Name:            name,
+			Language:        lang,
+			StarsCount:      stars_count,
+			ForksCount:      forks_count,
+			OpenIssuesCount: open_issues_count,
+			PushedAt:        pushed_at,
+			UpdatedAt:       updated_at,
+			FetchedAt:       fetched_at,
+			License:         license,
 		}
 	}
 

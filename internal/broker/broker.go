@@ -3,15 +3,24 @@ package broker
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/rabbitmq/amqp091-go"
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 type RepoTask struct {
-	URL   string `json:"url"`
-	Owner string `json:"owner"`
-	Name  string `json:"name"`
+	URL             string    `json:"url"`
+	Owner           string    `json:"owner"`
+	Name            string    `json:"name"`
+	Language        string    `json:"language"`
+	StarsCount      int       `json:"stars_count"`
+	ForksCount      int       `json:"forks_count"`
+	OpenIssuesCount int       `json:"open_issues_count"`
+	PushedAt        time.Time `json:"pushed_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	FetchedAt       time.Time `json:"fetched_at"`
+	License         string    `json:"license"`
 }
 
 func (rc *RabbitMqClient) PublishTask(ctx context.Context, task RepoTask) error {

@@ -30,7 +30,6 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 			fmt.Printf("(WARN) >> Couldn't get project's url: {%v}\n", err)
 			continue
 		}
-		urls = append(urls, url)
 
 		owner, err := s.github.GetRepoOwner(*repo)
 		if err != nil {
@@ -51,6 +50,7 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 		forks_count := s.github.GetRepoForksCount(*repo)
 		open_issues_count := s.github.GetRepoOpenIssuesCount(*repo)
 		license := s.github.GetRepoLicense(*repo)
+		topics := s.github.GetRepoTopics(*repo)
 		fetched_at := time.Now().UTC()
 		pushed_at, err := s.github.GetRepoPushedAt(*repo)
 		if err != nil {
@@ -74,8 +74,11 @@ func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults i
 			PushedAt:        pushed_at,
 			UpdatedAt:       updated_at,
 			FetchedAt:       fetched_at,
+			Topics:          topics,
 			License:         license,
 		}
+
+		urls = append(urls, url)
 	}
 
 	filteredUrls, err := s.redis.FilterNewProjects(ctx, urls)

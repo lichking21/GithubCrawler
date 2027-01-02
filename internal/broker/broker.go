@@ -20,6 +20,7 @@ type RepoTask struct {
 	PushedAt        time.Time `json:"pushed_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
 	FetchedAt       time.Time `json:"fetched_at"`
+	Topics          []string  `json:"topics"`
 	License         string    `json:"license"`
 }
 

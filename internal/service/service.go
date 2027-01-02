@@ -12,12 +12,13 @@ import (
 	"github.com/cenkalti/backoff/v4"
 	"github.com/google/go-github/v88/github"
 	"github.com/lichking21/GithubCrawler/internal/broker"
+	"github.com/lichking21/GithubCrawler/internal/clients/ghclient"
 	pstorage "github.com/lichking21/GithubCrawler/internal/storage/psql"
 	"github.com/rabbitmq/amqp091-go"
 )
 
-func (s *Service) StartScrapping(ctx context.Context, topic string, maxResults int) error {
-	repos, err := s.github.GetRepos(ctx, topic, maxResults)
+func (s *Service) StartScrapping(ctx context.Context, maxResults int, filter ghclient.SearchFilter) error {
+	repos, err := s.github.GetRepos(ctx, maxResults, filter)
 	if err != nil {
 		return fmt.Errorf("failed to get repositories from github: {%v}", err)
 	}

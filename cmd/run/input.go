@@ -8,22 +8,71 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/lichking21/GithubCrawler/internal/clients/ghclient"
 	"github.com/lichking21/GithubCrawler/internal/service"
 )
 
-func EnterTopic(scanner *bufio.Scanner) (string, error) {
-	fmt.Printf("Enter search topic: ")
-
+func readSearchInput(scanner *bufio.Scanner, prompt string) (string, error) {
+	fmt.Print(prompt)
 	if scanner.Scan() {
-		return scanner.Text(), nil
+		return strings.TrimSpace(scanner.Text()), nil
 	}
-
 	if err := scanner.Err(); err != nil {
 		return "", err
 	}
-
 	return "", io.EOF
+}
+
+func EnterSearchFilter(scanner *bufio.Scanner) (ghclient.SearchFilter, error) {
+	var filter ghclient.SearchFilter
+	var err error
+	filter.Topic, err = readSearchInput(scanner, "Enter search topic (optional): ")
+	if err != nil {
+		return filter, err
+	}
+	filter.Language, err = readSearchInput(scanner, "Language (optional): ")
+	if err != nil {
+		return filter, err
+	}
+	stars, err := readSearchInput(scanner, "Minimum stars (optional): ")
+	if err != nil {
+		return filter, err
+	}
+	if stars != "" {
+		filter.MinStars, err = strconv.Atoi(stars)
+		if err != nil || filter.MinStars < 0 {
+			return filter, fmt.Errorf("minimum stars must be a non-negative integer")
+		}
+	}
+	filter.License, err = readSearchInput(scanner, "License (optional, e.g. mit): ")
+	if err != nil {
+		return filter, err
+	}
+	archived, err := readSearchInput(scanner, "Include archived repositories? (y/N): ")
+	if err != nil {
+		return filter, err
+	}
+	switch strings.ToLower(archived) {
+	case "y", "yes":
+		filter.IncludeArchived = true
+	case "", "n", "no":
+	default:
+		return filter, fmt.Errorf("enter y or n")
+	}
+	pushedAfter, err := readSearchInput(scanner, "Pushed after (YYYY-MM-DD, optional): ")
+	if err != nil {
+		return filter, err
+	}
+	if pushedAfter != "" {
+		date, err := time.Parse(time.DateOnly, pushedAfter)
+		if err != nil {
+			return filter, fmt.Errorf("invalid pushed-after date: %w", err)
+		}
+		filter.PushedAfter = &date
+	}
+	return filter, nil
 }
 
 func EnterResults(scanner *bufio.Scanner) (int, error) {
@@ -60,7 +109,10 @@ func RunUI(s *service.Service, ctx context.Context) error {
 	fmt.Print("\033[H\033[2J")
 
 	for {
-		topic, err := EnterTopic(scanner)
+		filter, err := EnterSearchFilter(scanner)
+		if err == io.EOF {
+			return nil
+		}
 		if err != nil {
 			fmt.Printf("Invalid input: {%v}", err)
 			continue
@@ -84,7 +136,7 @@ func RunUI(s *service.Service, ctx context.Context) error {
 			return fmt.Errorf("failed to create new table: {%v}", err)
 		}
 
-		err = s.StartScrapping(ctx, topic, results)
+		err = s.StartScrapping(ctx, results, filter)
 		if err != nil {
 			return fmt.Errorf("failed to search for projects: {%v}", err)
 		}

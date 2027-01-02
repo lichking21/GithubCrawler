@@ -1,11 +1,22 @@
 package ghclient
 
 import (
+	"time"
+
 	"github.com/google/go-github/v88/github"
 )
 
 type GhClient struct {
 	client *github.Client
+}
+
+type SearchFilter struct {
+	Language        string
+	MinStars        int
+	License         string
+	Topic           string
+	IncludeArchived bool
+	PushedAfter     *time.Time
 }
 
 func NewGhClient(token string) (*GhClient, error) {

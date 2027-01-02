@@ -129,7 +129,7 @@ func (gh *GhClient) GetRepoUpdateAt(repo github.Repository) (time.Time, error) {
 }
 
 func (gh *GhClient) GetRepoLicense(repo github.Repository) string {
-	return *repo.GetLicense().SPDXID
+	return repo.GetLicense().GetSPDXID()
 }
 
 func (gh *GhClient) GetRepoTopics(repo github.Repository) []string {
